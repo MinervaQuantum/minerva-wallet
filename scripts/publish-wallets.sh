@@ -18,13 +18,13 @@ PUB="${MINERVA_RELEASE_PQ_PUBLIC_KEY_FILE:-$HOME/.minerva/wallet-release.pub}"
 log() { echo "[publish-wallets] $*"; }
 
 [[ -d "$DIR" ]] || { echo "release dir missing: $DIR" >&2; exit 1; }
-[[ -f "$SEED" && -f "$PUB" ]] || { echo "wallet release key missing ($SEED / $PUB); run: pnpm --filter @minerva/pq-native-tx release:pq keygen" >&2; exit 1; }
+[[ -f "$SEED" && -f "$PUB" ]] || { echo "wallet release key missing ($SEED / $PUB); run: pnpm --filter @minervaquantum/pq-native-tx release:pq keygen" >&2; exit 1; }
 cd "$DIR"
 rm -f SHA256SUMS SHA256SUMS.mldsa65.json wallet-release.pub
 sha256sum -- * > SHA256SUMS
 cp "$PUB" wallet-release.pub
-(cd "$NETWORK_DIR" && pnpm --silent --filter @minerva/pq-native-tx release:pq sign "$SEED" "$DIR/SHA256SUMS" "$DIR/SHA256SUMS.mldsa65.json" | grep -v npmrc)
-(cd "$NETWORK_DIR" && pnpm --silent --filter @minerva/pq-native-tx release:pq verify "$PUB" "$DIR/SHA256SUMS" "$DIR/SHA256SUMS.mldsa65.json" | grep -v npmrc)
+(cd "$NETWORK_DIR" && pnpm --silent --filter @minervaquantum/pq-native-tx release:pq sign "$SEED" "$DIR/SHA256SUMS" "$DIR/SHA256SUMS.mldsa65.json" | grep -v npmrc)
+(cd "$NETWORK_DIR" && pnpm --silent --filter @minervaquantum/pq-native-tx release:pq verify "$PUB" "$DIR/SHA256SUMS" "$DIR/SHA256SUMS.mldsa65.json" | grep -v npmrc)
 log "uploading $(ls | wc -l) files to $HOST:$WEBROOT/$VERSION/"
 ssh "$HOST" "sudo -n mkdir -p '$WEBROOT/$VERSION' && sudo -n chown ubuntu:ubuntu '$WEBROOT/$VERSION'"
 rsync -az --delete -e ssh ./ "$HOST:$WEBROOT/$VERSION/"

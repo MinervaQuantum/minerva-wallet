@@ -43,9 +43,9 @@
       "unrs-resolver"
     ],
     "overrides": {
-      "@minerva/sdk": "link:../network/packages/sdk",
-      "@minerva/pq-native-tx": "link:../network/packages/pq-native-tx",
-      "@minerva/chain-config": "link:../network/packages/chain-config"
+      "@minervaquantum/sdk": "link:../network/packages/sdk",
+      "@minervaquantum/pq-native-tx": "link:../network/packages/pq-native-tx",
+      "@minervaquantum/chain-config": "link:../network/packages/chain-config"
     }
   }
 }

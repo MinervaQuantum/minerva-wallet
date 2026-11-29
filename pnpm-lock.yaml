@@ -5,9 +5,9 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@minerva/sdk': link:../network/packages/sdk
-  '@minerva/pq-native-tx': link:../network/packages/pq-native-tx
-  '@minerva/chain-config': link:../network/packages/chain-config
+  '@minervaquantum/sdk': link:../network/packages/sdk
+  '@minervaquantum/pq-native-tx': link:../network/packages/pq-native-tx
+  '@minervaquantum/chain-config': link:../network/packages/chain-config
 
 importers:
 
@@ -31,7 +31,7 @@ importers:
 
   apps/extension:
     dependencies:
-      '@minerva/chain-config':
+      '@minervaquantum/chain-config':
         specifier: link:../../../network/packages/chain-config
         version: link:../../../network/packages/chain-config
       '@minerva/core':
@@ -43,10 +43,10 @@ importers:
       '@minerva/pq-crypto':
         specifier: workspace:*
         version: link:../../packages/pq-crypto
-      '@minerva/pq-native-tx':
+      '@minervaquantum/pq-native-tx':
         specifier: link:../../../network/packages/pq-native-tx
         version: link:../../../network/packages/pq-native-tx
-      '@minerva/sdk':
+      '@minervaquantum/sdk':
         specifier: link:../../../network/packages/sdk
         version: link:../../../network/packages/sdk
       '@minerva/ui-tokens':
@@ -125,7 +125,7 @@ importers:
       '@expo/metro-runtime':
         specifier: 4.0.1
         version: 4.0.1(react-native@0.76.9(@babel/core@7.29.7)(@babel/preset-env@7.29.5(@babel/core@7.29.7))(@types/react@18.3.31)(react@18.3.1))
-      '@minerva/chain-config':
+      '@minervaquantum/chain-config':
         specifier: link:../../../network/packages/chain-config
         version: link:../../../network/packages/chain-config
       '@minerva/core':
@@ -140,10 +140,10 @@ importers:
       '@minerva/pq-crypto':
         specifier: workspace:*
         version: link:../../packages/pq-crypto
-      '@minerva/pq-native-tx':
+      '@minervaquantum/pq-native-tx':
         specifier: link:../../../network/packages/pq-native-tx
         version: link:../../../network/packages/pq-native-tx
-      '@minerva/sdk':
+      '@minervaquantum/sdk':
         specifier: link:../../../network/packages/sdk
         version: link:../../../network/packages/sdk
       '@minerva/ui-tokens':
@@ -309,7 +309,7 @@ importers:
 
   packages/evm:
     dependencies:
-      '@minerva/chain-config':
+      '@minervaquantum/chain-config':
         specifier: link:../../../network/packages/chain-config
         version: link:../../../network/packages/chain-config
       '@minerva/core':
@@ -318,10 +318,10 @@ importers:
       '@minerva/pq-crypto':
         specifier: workspace:*
         version: link:../pq-crypto
-      '@minerva/pq-native-tx':
+      '@minervaquantum/pq-native-tx':
         specifier: link:../../../network/packages/pq-native-tx
         version: link:../../../network/packages/pq-native-tx
-      '@minerva/sdk':
+      '@minervaquantum/sdk':
         specifier: link:../../../network/packages/sdk
         version: link:../../../network/packages/sdk
       viem:

@@ -17,7 +17,7 @@ The product direction is defined by the Minerva Wallet UX master prompt and the 
 
 ## Checkout
 
-The apps link `@minerva/sdk`, `@minerva/pq-native-tx` and `@minerva/chain-config` from the
+The apps link `@minervaquantum/sdk`, `@minervaquantum/pq-native-tx` and `@minervaquantum/chain-config` from the
 network repository by relative path, so clone it beside this one as `network/`:
 
 ```sh
@@ -178,7 +178,7 @@ system-contract bytecode); 0.1.0 and 0.1.1 derive account addresses for the prev
 cannot be used. The Chrome extension is on the Chrome Web Store:
 `https://chromewebstore.google.com/detail/minerva-wallet/iegidkffkmhmbmdhckcgdcphjkakjjno` (published 2026-11-19).
 Published artifacts: `https://testnet.minervachain.org/downloads/0.2.1/` (`SHA256SUMS` signed with
-ML-DSA-65; verify with `pnpm --filter @minerva/pq-native-tx release:pq verify wallet-release.pub SHA256SUMS SHA256SUMS.mldsa65.json`
+ML-DSA-65; verify with `pnpm --filter @minervaquantum/pq-native-tx release:pq verify wallet-release.pub SHA256SUMS SHA256SUMS.mldsa65.json`
 from `../network`). Artifacts come from `scripts/release-wallets.sh`
 (`pnpm release:wallets`) and are published by `scripts/publish-wallets.sh`: Chrome and Firefox extension zips, the static web export, Tauri desktop
 bundles for the building OS, and a signed Android APK when a JDK, the Android SDK and

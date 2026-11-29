@@ -10,11 +10,11 @@
     "test": "tsx src/index.test.ts"
   },
   "dependencies": {
-    "@minerva/chain-config": "link:../../../network/packages/chain-config",
+    "@minervaquantum/chain-config": "link:../../../network/packages/chain-config",
     "@minerva/core": "workspace:*",
     "@minerva/pq-crypto": "workspace:*",
-    "@minerva/pq-native-tx": "link:../../../network/packages/pq-native-tx",
-    "@minerva/sdk": "link:../../../network/packages/sdk",
+    "@minervaquantum/pq-native-tx": "link:../../../network/packages/pq-native-tx",
+    "@minervaquantum/sdk": "link:../../../network/packages/sdk",
     "viem": "^2.57.10"
   },
   "devDependencies": {

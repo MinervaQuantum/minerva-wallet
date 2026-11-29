@@ -13,7 +13,7 @@ import {
   minervaDevnet as sdkMinervaDevnet,
   minervaTestnet as sdkMinervaTestnet,
   type MinervaNetworkConfig,
-} from "@minerva/sdk";
+} from "@minervaquantum/sdk";
 
 export interface MinervaChainDefinition {
   chainId: number;

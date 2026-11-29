@@ -72,7 +72,7 @@ import {
   type MinervaPQTxV1Unsigned as SdkMinervaPQTxV1Unsigned,
   type SendPQTransactionRequest,
   type SendPQTransactionResult,
-} from "@minerva/sdk";
+} from "@minervaquantum/sdk";
 import {
   enrollMinervaDeviceKey,
   readMinervaDeviceKey,
@@ -80,7 +80,7 @@ import {
   readMinervaPQRevokeAuthorization,
   revokeMinervaDeviceKey,
   sendMinervaNativeCall,
-} from "@minerva/sdk";
+} from "@minervaquantum/sdk";
 import { MINERVA_ACCOUNT_CREATION_CODE } from "./system-contracts";
 import { getChainDefinition, isKnownChainId, type MinervaChainDefinition } from "./networks";
 
@@ -523,7 +523,7 @@ const minervaAccountAbi = parseAbi([
   "function rotatePQKey(bytes newPQPublicKey,uint256 expectedNonce,bytes signature)",
 ]);
 
-// MinervaPQTxV1 encoding lives in @minerva/pq-native-tx (re-exported by @minerva/sdk); the
+// MinervaPQTxV1 encoding lives in @minervaquantum/pq-native-tx (re-exported by @minervaquantum/sdk); the
 // wallet no longer carries its own copy. After a key rotation the transaction must name the
 // account explicitly and carry the registry's policy version; the SDK dev flows do this.
 export type MinervaPQNumberish = bigint | number | string;
@@ -1462,7 +1462,7 @@ export {
   type MinervaDeviceScopeInput,
   type MinervaPQEnrollAuthorization,
   type MinervaPQRevokeAuthorization,
-} from "@minerva/sdk";
+} from "@minervaquantum/sdk";
 
 // ------------------------------------------------------------ transaction review
 

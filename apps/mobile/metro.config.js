@@ -7,7 +7,7 @@ const workspaceRoot = path.resolve(projectRoot, "../..");
 
 const config = getDefaultConfig(projectRoot);
 
-// The shared Minerva network packages (@minerva/sdk, pq-native-tx, chain-config) are linked
+// The shared Minerva network packages (@minervaquantum/sdk, pq-native-tx, chain-config) are linked
 // from the sibling network repository (pnpm `link:` overrides in package.json). Metro only
 // resolves inside its watch folders, so that tree must be watched too when it exists.
 const networkRoot = path.resolve(workspaceRoot, "../network");
