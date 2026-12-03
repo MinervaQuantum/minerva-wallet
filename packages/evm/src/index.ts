@@ -361,6 +361,12 @@ export interface MinervaIndexedAddressActivity {
 export interface MinervaSmartAccountDeploymentState {
   address: Hex;
   deployed: boolean;
+  /** Node >= 2026-12-04: whether the AccountControlRegistry knows the address. */
+  hasControlRecord?: boolean;
+  codeHash?: Hex;
+  codeSize?: string;
+  factory?: Hex;
+  blockNumber?: string;
   code?: Hex;
 }
 
@@ -369,13 +375,21 @@ export interface MinervaAccountReadiness {
   accountType: string;
   securityMode: string;
   registryMode?: number;
+  /** The AccountControlRegistry record behind the label; null until the account exists on chain. */
   readiness?: {
     isMinervaAccount: boolean;
     securityMode: number;
     pqPublicKeyCommitment: Hex;
-    lastKeyRotation: string;
-    updatedAt: string;
-  };
+    algorithm?: string;
+    algorithmName?: string;
+    policyVersion?: string;
+    controlRuleActive?: boolean;
+    lastKeyRotation?: string;
+    updatedAt?: string;
+  } | null;
+  deployed?: boolean;
+  verifiedMinervaAccount?: boolean;
+  evidence?: string;
   pqRequired: boolean;
   ecdsaControl: boolean;
 }
@@ -383,7 +397,11 @@ export interface MinervaAccountReadiness {
 export interface MinervaAccountSecurityMode {
   address: Hex;
   mode: string;
-  registryMode?: number;
+  registryMode?: number | null;
+  deployed?: boolean;
+  verifiedMinervaAccount?: boolean;
+  evidence?: string;
+  pqRequired?: boolean;
   claim: string;
 }
 
