@@ -1,4 +1,4 @@
-import { MINERVA_TESTNET_CHAIN_ID, supportedChainId } from "@minerva/evm";
+import { MINERVA_DEFAULT_CHAIN_ID, supportedChainId } from "@minerva/evm";
 
 const INLINE_PUBLIC_ENV: Record<string, string | undefined> = {
   EXPO_PUBLIC_MINERVA_ACCOUNT_ADDRESS: process.env.EXPO_PUBLIC_MINERVA_ACCOUNT_ADDRESS,
@@ -17,5 +17,5 @@ export function readPublicEnv(name: string): string | undefined {
 }
 
 export function configuredMinervaChainId() {
-  return supportedChainId(readPublicEnv("EXPO_PUBLIC_MINERVA_CHAIN_ID") ?? MINERVA_TESTNET_CHAIN_ID);
+  return supportedChainId(readPublicEnv("EXPO_PUBLIC_MINERVA_CHAIN_ID") ?? MINERVA_DEFAULT_CHAIN_ID);
 }

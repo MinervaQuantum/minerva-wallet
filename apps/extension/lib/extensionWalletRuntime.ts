@@ -1,7 +1,8 @@
 import { getAddress, keccak256, type Hex } from "viem";
-import { sendMinervaNativeCall } from "@minerva/evm";
+import { getChainDefinition, sendMinervaNativeCall } from "@minerva/evm";
 import {
   deployMinervaDevPQAccount,
+  deployMinervaPQAccountFromAccount,
   encodeErc20Transfer,
   formatBalanceWei,
   formatTokenUnits,
@@ -14,6 +15,7 @@ import {
   requestMinervaDevnetFaucet,
   sendMinervaDevPQKeyRotation,
   sendMinervaDevPQTransfer,
+  sendMinervaPQDirectCall,
   signMinervaPQAccountAuthorization,
 } from "@minerva/evm";
 import {
@@ -89,10 +91,18 @@ export async function requestExtensionFaucet(profile: ExtensionPQWalletProfile, 
 }
 
 export async function deployExtensionAccount(profile: ExtensionPQWalletProfile, passcode: string) {
-  const receipt = await deployMinervaDevPQAccount(
-    { publicKey: profile.deploymentPublicKey, salt: profile.deploymentSalt },
-    { chainId: profile.chainId },
-  );
+  // Networks with a faucet deploy through it (devnet, testnet); elsewhere the account pays for
+  // its own deployment with a direct call to the factory.
+  const hasFaucet = Boolean(getChainDefinition(profile.chainId)?.faucetUrl);
+  const receipt = hasFaucet
+    ? await deployMinervaDevPQAccount(
+        { publicKey: profile.deploymentPublicKey, salt: profile.deploymentSalt },
+        { chainId: profile.chainId },
+      )
+    : await deployMinervaPQAccountFromAccount(
+        { publicKey: profile.currentKey.publicKey, privateKey: profile.currentKey.privateKey, salt: profile.deploymentSalt },
+        { chainId: profile.chainId },
+      );
   const pqAccount = await readExtensionPQAccount(profile);
   await rememberExtensionAccount(profile, pqAccount, passcode);
   if (receipt.transactionHash) {
@@ -145,35 +155,49 @@ export async function sendExtensionDappTransaction(
 ) {
   const target = getAddress(args.target) as Hex;
   const valueWei = BigInt(args.valueWei);
-  let pqAccount = await readExtensionPQAccount(profile);
+  const pqAccount = await readExtensionPQAccount(profile);
+  let receipt;
   if (!pqAccount.deployed) {
-    await deployExtensionAccount(profile, passcode);
-    pqAccount = await readExtensionPQAccount(profile);
+    // A counterfactual account spends directly: the PQ envelope is the call. No deployment,
+    // no faucet (the mainnet has none), no contract nonce.
+    receipt = await sendMinervaPQDirectCall(
+      {
+        accountAddress: pqAccount.accountAddress,
+        target,
+        valueWei,
+        data: args.data,
+        publicKey: profile.currentKey.publicKey,
+        privateKey: profile.currentKey.privateKey,
+        salt: pqAccount.salt,
+      },
+      { chainId: pqAccount.chainId },
+    );
+  } else {
+    const authorization = await readMinervaDevPQTransferAuthorization(
+      {
+        accountAddress: pqAccount.accountAddress,
+        target,
+        valueWei,
+        data: args.data,
+      },
+      { chainId: pqAccount.chainId },
+    );
+    const signature = signMinervaPQAccountAuthorization(authorization.message, profile.currentKey.privateKey);
+    receipt = await sendMinervaDevPQTransfer(
+      {
+        accountAddress: pqAccount.accountAddress,
+        target,
+        valueWei,
+        data: args.data,
+        nonce: authorization.nonce,
+        signature,
+        publicKey: profile.currentKey.publicKey,
+        privateKey: profile.currentKey.privateKey,
+        salt: pqAccount.salt,
+      },
+      { chainId: pqAccount.chainId },
+    );
   }
-  const authorization = await readMinervaDevPQTransferAuthorization(
-    {
-      accountAddress: pqAccount.accountAddress,
-      target,
-      valueWei,
-      data: args.data,
-    },
-    { chainId: pqAccount.chainId },
-  );
-  const signature = signMinervaPQAccountAuthorization(authorization.message, profile.currentKey.privateKey);
-  const receipt = await sendMinervaDevPQTransfer(
-    {
-      accountAddress: pqAccount.accountAddress,
-      target,
-      valueWei,
-      data: args.data,
-      nonce: authorization.nonce,
-      signature,
-      publicKey: profile.currentKey.publicKey,
-      privateKey: profile.currentKey.privateKey,
-      salt: pqAccount.salt,
-    },
-    { chainId: pqAccount.chainId },
-  );
   await rememberExtensionAccount(profile, pqAccount, passcode);
   await recordExtensionActivity({
     type: "send",
@@ -187,8 +211,13 @@ export async function sendExtensionDappTransaction(
 }
 
 export async function rotateExtensionPQKey(profile: ExtensionPQWalletProfile, passcode: string) {
-  const pqAccount = await readExtensionPQAccount(profile);
-  if (!pqAccount.deployed) throw new Error("Deploy the Minerva Account before rotating its PQ key.");
+  let pqAccount = await readExtensionPQAccount(profile);
+  if (!pqAccount.deployed) {
+    // Rotation lives in the account contract, so a counterfactual account is deployed first.
+    await deployExtensionAccount(profile, passcode);
+    pqAccount = await readExtensionPQAccount(profile);
+    if (!pqAccount.deployed) throw new Error("The Minerva Account could not be deployed; try again once the deployment transaction is mined.");
+  }
   const nextKey = generateMLDSA65KeyPair(globalThis.crypto.getRandomValues(new Uint8Array(32)));
   const authorization = await readMinervaDevPQRotateAuthorization(
     { accountAddress: pqAccount.accountAddress, newPublicKey: nextKey.publicKey },

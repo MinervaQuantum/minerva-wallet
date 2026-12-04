@@ -106,7 +106,7 @@ export default function Receive() {
           <WarningCard
             severity="warning"
             title="Faucet unavailable"
-            detail={snapshot.faucetError ?? "The testnet faucet did not return funds."}
+            detail={snapshot.faucetError ?? "The faucet did not return funds."}
           />
         ) : null}
 

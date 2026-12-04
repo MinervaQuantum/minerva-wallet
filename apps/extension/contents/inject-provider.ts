@@ -59,8 +59,8 @@ type JsonRpcCallback = (
   },
 ) => void;
 
-// Minerva testnet (77138) unless the build pins another supported chain.
-const CHAIN_ID = Number(process.env.PLASMO_PUBLIC_MINERVA_CHAIN_ID ?? 77138) || 77138;
+// Minerva mainnet (77139) unless the build pins another supported chain.
+const CHAIN_ID = Number(process.env.PLASMO_PUBLIC_MINERVA_CHAIN_ID ?? 77139) || 77139;
 const CHAIN_ID_HEX = `0x${CHAIN_ID.toString(16)}`;
 const NETWORK_VERSION = String(CHAIN_ID);
 const listeners: ProviderListener[] = [];
@@ -172,6 +172,18 @@ function emit(event: string, ...args: unknown[]) {
   }
 }
 
+/** Lower-case 0x hex for a chain id given as hex, decimal string or number. */
+function normalizeChainId(value: unknown): string | undefined {
+  const parsed = typeof value === "number" ? value : typeof value === "string" && value.length > 0 ? (value.startsWith("0x") || value.startsWith("0X") ? parseInt(value, 16) : Number(value)) : NaN;
+  return Number.isSafeInteger(parsed) && parsed > 0 ? `0x${parsed.toString(16)}` : undefined;
+}
+/** Adopts a chain id and tells the page when it changed (EIP-1193 chainChanged). */
+function setChain(hex: string) {
+  if (provider.chainId === hex) return;
+  provider.chainId = hex;
+  provider.networkVersion = String(parseInt(hex, 16));
+  emit("chainChanged", hex);
+}
 function accountsChanged(nextAccounts: string[]): boolean {
   if (providerState.accounts.length !== nextAccounts.length) return true;
   return providerState.accounts.some((account, index) => account.toLowerCase() !== nextAccounts[index]?.toLowerCase());
@@ -188,7 +200,7 @@ function setAccounts(accounts: string[], announce = true) {
     const wasConnected = providerState.connected;
     providerState.connected = true;
     provider._state.isConnected = true;
-    if (!wasConnected && announce) emit("connect", { chainId: CHAIN_ID_HEX });
+    if (!wasConnected && announce) emit("connect", { chainId: provider.chainId });
   }
   if (changed && announce) emit("accountsChanged", [...nextAccounts]);
 }
@@ -223,9 +235,8 @@ async function request(args: RequestArgs): Promise<unknown> {
     setDisconnected();
   }
   if (method === "wallet_switchEthereumChain" || method === "wallet_addEthereumChain") {
-    provider.chainId = CHAIN_ID_HEX;
-    provider.networkVersion = NETWORK_VERSION;
-    emit("chainChanged", CHAIN_ID_HEX);
+    const requested = (args.params as Array<{ chainId?: unknown }> | undefined)?.[0]?.chainId;
+    setChain(normalizeChainId(requested) ?? provider.chainId);
   }
 
   return result;
@@ -364,6 +375,11 @@ if (typeof window !== "undefined") {
       setAccounts(accounts);
       return;
     }
+    if (data.event === "chainChanged") {
+      const next = normalizeChainId(data.data);
+      if (next) setChain(next);
+      return;
+    }
     if (data.event === "disconnect") {
       if (!providerState.connected && providerState.accounts.length === 0) return;
       setDisconnected();
@@ -373,6 +389,12 @@ if (typeof window !== "undefined") {
   window.addEventListener("eip6963:requestProvider", announceProvider);
   announceProvider();
   window.setTimeout(() => {
+    void request({ method: "eth_chainId" })
+      .then((hex) => {
+        const next = normalizeChainId(hex);
+        if (next) setChain(next);
+      })
+      .catch(() => undefined);
     void request({ method: "eth_accounts" }).catch(() => undefined);
   }, 0);
 }

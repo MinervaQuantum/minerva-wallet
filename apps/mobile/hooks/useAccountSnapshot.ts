@@ -12,7 +12,7 @@ import {
   formatBalanceWei,
   getChainDefinition,
   isMinervaNetwork,
-  MINERVA_TESTNET_CHAIN_ID,
+  MINERVA_DEFAULT_CHAIN_ID,
   MINERVA_ZERO_HASH,
   readAccountSnapshot,
   readMinervaAccountActivity,
@@ -22,6 +22,7 @@ import {
   requestMinervaDevnetFaucet,
   sendMinervaDevPQKeyRotation,
   sendMinervaDevPQTransfer,
+  sendMinervaPQDirectCall,
   signMinervaPQAccountAuthorization,
   simulateMinervaTransfer,
   supportedChainId,
@@ -182,14 +183,14 @@ function tokenForNative(snapshot: AccountReadSnapshot, balanceNative: string): T
 }
 
 function chainDisplayName(chainId: number): string {
-  return getChainDefinition(chainId)?.name ?? "Minerva Testnet";
+  return getChainDefinition(chainId)?.name ?? "Minerva";
 }
 
 function chainSymbol(chainId: number): string {
   return getChainDefinition(chainId)?.nativeCurrency.symbol ?? "MRV";
 }
 
-function emptyState(chainId = MINERVA_TESTNET_CHAIN_ID, preview?: MinervaWalletPreview, error?: string, active?: WalletAccountRecord): SnapshotState {
+function emptyState(chainId = MINERVA_DEFAULT_CHAIN_ID, preview?: MinervaWalletPreview, error?: string, active?: WalletAccountRecord): SnapshotState {
   const address = active?.kind === "watch" ? active.address : preview?.accountAddress ?? explicitConfiguredAccountAddress() ?? PLACEHOLDER_ADDRESS;
   const symbol = chainSymbol(chainId);
   return {
@@ -598,23 +599,24 @@ export function useAccountSnapshot() {
       if (item.state !== "pending") throw new Error("This transaction is no longer pending.");
       const gasKey = minervaDevnetPQNativeGasKey(pqProfile);
       const fee = bumpMinervaFeeCaps(item);
-      const receipt = await sendMinervaDevPQTransfer(
-        {
-          accountAddress: item.accountAddress,
-          target: item.target,
-          valueWei: item.valueWei,
-          data: item.data,
-          nonce: item.accountNonce,
-          signature: item.signature,
-          publicKey: gasKey.publicKey,
-          privateKey: gasKey.privateKey,
-          salt: pqProfile.deploymentSalt ?? MINERVA_ZERO_HASH,
-          nativeTransactionNonce: item.nativeTransactionNonce,
-          gas: item.gas,
-          fee,
-        },
-        { chainId: config.chainId, rpcUrl: config.rpcUrl, pqRelayerUrl: config.pqRelayerUrl },
-      );
+      const envelope = {
+        accountAddress: item.accountAddress,
+        target: item.target,
+        valueWei: item.valueWei,
+        data: item.data,
+        publicKey: gasKey.publicKey,
+        privateKey: gasKey.privateKey,
+        salt: pqProfile.deploymentSalt ?? MINERVA_ZERO_HASH,
+        nativeTransactionNonce: item.nativeTransactionNonce,
+        gas: item.gas,
+        fee,
+      };
+      const runtime = { chainId: config.chainId, rpcUrl: config.rpcUrl, pqRelayerUrl: config.pqRelayerUrl };
+      // Direct envelopes (counterfactual accounts) carry no inner signature; re-sign the same call.
+      const receipt =
+        item.signature === "0x"
+          ? await sendMinervaPQDirectCall(envelope, runtime)
+          : await sendMinervaDevPQTransfer({ ...envelope, nonce: item.accountNonce, signature: item.signature }, runtime);
       await addPendingTransaction(context, {
         ...item,
         hash: receipt.transactionHash,
@@ -640,33 +642,55 @@ export function useAccountSnapshot() {
       const item = (await listPendingTransactions(context)).find((entry) => entry.hash.toLowerCase() === hash.toLowerCase());
       if (!item) throw new Error("Pending transaction not found.");
       if (item.state !== "pending") throw new Error("This transaction is no longer pending.");
-      const authorization = await readMinervaDevPQTransferAuthorization(
-        { accountAddress: item.accountAddress, target: item.accountAddress, valueWei: 0n, data: "0x" },
-        { chainId: config.chainId, rpcUrl: config.rpcUrl },
-      );
-      if (authorization.nonce !== item.accountNonce) {
-        throw new Error("The original transaction was already included; it can no longer be cancelled.");
-      }
-      const signature = signMinervaPQAccountAuthorization(authorization.message, pqProfile.currentKey.privateKey);
       const gasKey = minervaDevnetPQNativeGasKey(pqProfile);
       const fee = bumpMinervaFeeCaps(item);
-      const receipt = await sendMinervaDevPQTransfer(
-        {
-          accountAddress: item.accountAddress,
-          target: item.accountAddress,
-          valueWei: 0n,
-          data: "0x",
-          nonce: authorization.nonce,
-          signature,
-          publicKey: gasKey.publicKey,
-          privateKey: gasKey.privateKey,
-          salt: pqProfile.deploymentSalt ?? MINERVA_ZERO_HASH,
-          nativeTransactionNonce: item.nativeTransactionNonce,
-          gas: item.gas,
-          fee,
-        },
-        { chainId: config.chainId, rpcUrl: config.rpcUrl, pqRelayerUrl: config.pqRelayerUrl },
-      );
+      const runtime = { chainId: config.chainId, rpcUrl: config.rpcUrl, pqRelayerUrl: config.pqRelayerUrl };
+      let signature: Hex = "0x";
+      let receipt: MinervaDevPQTransferReceipt;
+      if (item.signature === "0x") {
+        // Direct envelope: replace it with a zero-value self-call at the same native nonce.
+        receipt = await sendMinervaPQDirectCall(
+          {
+            accountAddress: item.accountAddress,
+            target: item.accountAddress,
+            valueWei: 0n,
+            data: "0x",
+            publicKey: gasKey.publicKey,
+            privateKey: gasKey.privateKey,
+            salt: pqProfile.deploymentSalt ?? MINERVA_ZERO_HASH,
+            nativeTransactionNonce: item.nativeTransactionNonce,
+            gas: item.gas,
+            fee,
+          },
+          runtime,
+        );
+      } else {
+        const authorization = await readMinervaDevPQTransferAuthorization(
+          { accountAddress: item.accountAddress, target: item.accountAddress, valueWei: 0n, data: "0x" },
+          { chainId: config.chainId, rpcUrl: config.rpcUrl },
+        );
+        if (authorization.nonce !== item.accountNonce) {
+          throw new Error("The original transaction was already included; it can no longer be cancelled.");
+        }
+        signature = signMinervaPQAccountAuthorization(authorization.message, pqProfile.currentKey.privateKey);
+        receipt = await sendMinervaDevPQTransfer(
+          {
+            accountAddress: item.accountAddress,
+            target: item.accountAddress,
+            valueWei: 0n,
+            data: "0x",
+            nonce: authorization.nonce,
+            signature,
+            publicKey: gasKey.publicKey,
+            privateKey: gasKey.privateKey,
+            salt: pqProfile.deploymentSalt ?? MINERVA_ZERO_HASH,
+            nativeTransactionNonce: item.nativeTransactionNonce,
+            gas: item.gas,
+            fee,
+          },
+          runtime,
+        );
+      }
       await addPendingTransaction(context, {
         ...item,
         hash: receipt.transactionHash,

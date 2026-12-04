@@ -11,6 +11,7 @@ interface Chain {
 }
 
 const CHAINS: Chain[] = [
+  { name: "Minerva", badge: "Mainnet" },
   { name: "Minerva Testnet", badge: "PQ Native" },
   { name: "Minerva Devnet", badge: "Local QA" },
 ];
@@ -23,7 +24,7 @@ interface Props {
 }
 
 /** Source: SWallet network selector pattern; reused for Receive / Bridge selection. */
-export function ChainPickerSheet({ visible, onDismiss, selected = "Minerva Testnet", onSelect }: Props) {
+export function ChainPickerSheet({ visible, onDismiss, selected = "Minerva", onSelect }: Props) {
   return (
     <Sheet visible={visible} onDismiss={onDismiss}>
       <Text variant="title" weight="semibold" className="mb-3">

@@ -10,12 +10,7 @@
  * transactions.
  */
 
-import {
-  MINERVA_TESTNET_CHAIN_ID,
-  defaultMinervaRpcUrl,
-  signMLDSA65,
-  supportedChainId,
-} from "@minerva/evm";
+import { signMLDSA65 } from "@minerva/evm";
 import { getAddress, isHex, keccak256, stringToHex, type Hex } from "viem";
 import {
   EXTENSION_ACCOUNTS_STORAGE_KEY,
@@ -30,11 +25,25 @@ import {
 } from "./lib/extensionWalletVault";
 import { sendExtensionDappTransaction } from "./lib/extensionWalletRuntime";
 import { AUTO_LOCK_ALARM, clearUnlockedSession, readUnlockedSession } from "./lib/extensionSession";
+import {
+  ACTIVE_CHAIN_STORAGE_KEY,
+  activeRpcUrl,
+  chainIdHex,
+  isSelectableChainId,
+  parseChainId,
+  readActiveChainId,
+  selectableNetworks,
+  withActiveChain,
+  writeActiveChainId,
+} from "./lib/extensionNetwork";
 
 const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
-const CHAIN_ID = supportedChainId(env?.PLASMO_PUBLIC_MINERVA_CHAIN_ID ?? MINERVA_TESTNET_CHAIN_ID);
-const CHAIN_ID_HEX = `0x${CHAIN_ID.toString(16)}`;
-const RPC_URL = env?.PLASMO_PUBLIC_MINERVA_RPC_URL ?? defaultMinervaRpcUrl(CHAIN_ID);
+
+/** The network every provider answer and every signature follows right now. */
+async function activeChain(): Promise<{ chainId: number; hex: string; rpcUrl: string }> {
+  const chainId = await readActiveChainId();
+  return { chainId, hex: chainIdHex(chainId), rpcUrl: activeRpcUrl(chainId) };
+}
 const CONNECTIONS_KEY = "minerva:connections";
 const PENDING_PROVIDER_REQUESTS_KEY = "minerva:provider-pending.v1";
 const PROVIDER_RESPONSES_KEY = "minerva:provider-responses.v1";
@@ -534,7 +543,7 @@ function tabsForOrigin(origin: string): Promise<number[]> {
 }
 
 /** Pushes an EIP-1193 event to every open tab of `origin` through the content relay. */
-async function emitProviderEvent(origin: string, event: "accountsChanged" | "disconnect", data: unknown): Promise<void> {
+async function emitProviderEvent(origin: string, event: "accountsChanged" | "chainChanged" | "disconnect", data: unknown): Promise<void> {
   const tabIds = await tabsForOrigin(origin);
   for (const tabId of tabIds) {
     try {
@@ -550,6 +559,15 @@ async function emitProviderEvent(origin: string, event: "accountsChanged" | "dis
   }
 }
 
+/** After the active network changes, every connected site learns the chain it is now talking to. */
+async function announceActiveChainChange(): Promise<void> {
+  const { hex } = await activeChain();
+  const connections = await getConnections();
+  for (const origin of Object.keys(connections)) {
+    await emitProviderEvent(origin, "chainChanged", hex);
+  }
+}
+
 /** After the active account changes, every connected site learns which account it may see now. */
 async function announceActiveAccountChange(): Promise<void> {
   const connections = await getConnections();
@@ -559,8 +577,9 @@ async function announceActiveAccountChange(): Promise<void> {
 }
 
 async function rpcPassthrough(method: string, params: unknown[] = []): Promise<ProviderResponse> {
+  const { rpcUrl } = await activeChain();
   try {
-    const response = await fetch(RPC_URL, {
+    const response = await fetch(rpcUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
@@ -572,7 +591,7 @@ async function rpcPassthrough(method: string, params: unknown[] = []): Promise<P
     return { result: payload.result };
   } catch (error) {
     const detail = error instanceof Error ? error.message : "RPC request failed";
-    return providerError(4900, `Minerva RPC unavailable at ${RPC_URL}: ${detail}`);
+    return providerError(4900, `Minerva RPC unavailable at ${rpcUrl}: ${detail}`);
   }
 }
 
@@ -813,7 +832,7 @@ async function signMinervaMessageProof(
   passcode: string,
   account: string,
 ): Promise<MinervaMessageProof> {
-  const profile = await unlockExtensionWalletProfile(passcode);
+  const profile = withActiveChain(await unlockExtensionWalletProfile(passcode), (await activeChain()).chainId);
   const payload = messagePayloadFromParams(pending.method, pending.params, account);
   const messageHash = hashMessagePayload(pending.method, payload);
   const publicKeyCommitment = profile.currentPublicKeyCommitment ?? keccak256(profile.currentKey.publicKey);
@@ -845,14 +864,15 @@ async function getPendingRequestDetails(requestId: string): Promise<PendingReque
       active: a.active,
       connected: Boolean(connection?.accountIds.includes(a.id)),
     }));
+  const chain = await activeChain();
   const details: PendingRequestDetails = {
     requestId,
     type,
     method: pending.method,
     origin: pending.origin,
     hostname: hostnameFromOrigin(pending.origin),
-    chainId: CHAIN_ID,
-    chainIdHex: CHAIN_ID_HEX,
+    chainId: chain.chainId,
+    chainIdHex: chain.hex,
     account,
     accountLabel: active?.label,
     connected: connectionCoversAccount(connection, active?.id),
@@ -881,10 +901,10 @@ async function handleProviderRequest(message: ProviderRequestMessage, respond: (
 
   switch (message.method) {
     case "eth_chainId":
-      respond({ result: CHAIN_ID_HEX });
+      respond({ result: (await activeChain()).hex });
       return;
     case "net_version":
-      respond({ result: String(CHAIN_ID) });
+      respond({ result: String((await activeChain()).chainId) });
       return;
     case "web3_clientVersion":
       respond({ result: `MinervaWallet/${extensionVersion()}` });
@@ -900,21 +920,18 @@ async function handleProviderRequest(message: ProviderRequestMessage, respond: (
     case "wallet_getPermissions":
       respond({ result: await permissionsResult(message.origin) });
       return;
-    case "wallet_switchEthereumChain": {
-      const requested = (message.params?.[0] as { chainId?: string } | undefined)?.chainId;
-      if (!requested || requested.toLowerCase() !== CHAIN_ID_HEX.toLowerCase()) {
-        respond(providerError(4902, `Minerva Wallet only supports chain ${CHAIN_ID_HEX} in this build.`));
-        return;
-      }
-      respond({ result: null });
-      return;
-    }
+    case "wallet_switchEthereumChain":
     case "wallet_addEthereumChain": {
-      const requested = (message.params?.[0] as { chainId?: string } | undefined)?.chainId;
-      if (!requested || requested.toLowerCase() !== CHAIN_ID_HEX.toLowerCase()) {
-        respond(providerError(4902, `Unsupported Minerva chain. Expected ${CHAIN_ID_HEX}.`));
+      // Any built-in Minerva network can be switched to; the storage listener below announces
+      // chainChanged to every connected site. Unknown chains are refused (EIP-3326 code 4902).
+      const requested = (message.params?.[0] as { chainId?: unknown } | undefined)?.chainId;
+      const parsed = parseChainId(requested);
+      if (parsed === undefined || !isSelectableChainId(parsed)) {
+        const known = selectableNetworks().map((n) => `${n.name} (${chainIdHex(n.chainId)})`).join(", ");
+        respond(providerError(4902, `Minerva Wallet does not know chain ${String(requested)}. Available: ${known}.`));
         return;
       }
+      if ((await readActiveChainId()) !== parsed) await writeActiveChainId(parsed);
       respond({ result: null });
       return;
     }
@@ -1051,7 +1068,7 @@ async function resolvePendingRequest(message: ResolveRequestMessage): Promise<{ 
       if (tx.from && tx.from.toLowerCase() !== account.toLowerCase()) {
         throw new Error(`This request is from ${tx.from.slice(0, 6)}...${tx.from.slice(-4)}, not your active Minerva Account.`);
       }
-      const profile = await unlockExtensionWalletProfile(passcode);
+      const profile = withActiveChain(await unlockExtensionWalletProfile(passcode), (await activeChain()).chainId);
       const receipt = await sendExtensionDappTransaction(profile, passcode, {
         target: tx.to,
         valueWei: tx.valueWei,
@@ -1303,3 +1320,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 export {};
+
+// A network switch from any surface (popup, options, a site's wallet_switchEthereumChain) reaches
+// every connected site as chainChanged.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local" || !changes[ACTIVE_CHAIN_STORAGE_KEY]) return;
+  void announceActiveChainChange();
+});

@@ -17,8 +17,8 @@ const BRIDGE_SYSTEM_CONTRACTS = [
   { label: "Native bridge vault", value: "not deployed" },
 ];
 
-/** Honest state: the bridge contracts are built and tested but not deployed on this
- *  testnet, and there is no wallet-ready bridge service yet. */
+/** Honest state: the wallet has no bridge API yet. The web bridge at
+ *  mainnet.minervachain.org/bridge is linked from the dapp browser suggestions. */
 export default function Bridge() {
   const snapshot = useAccountSnapshot();
 

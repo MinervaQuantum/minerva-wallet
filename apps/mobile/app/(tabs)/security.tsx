@@ -134,7 +134,7 @@ export default function SecurityCenter() {
             Icon={Activity}
             iconColor="green"
             label="Bridge Readiness"
-            detail="Not live on this testnet"
+            detail="Not available in the wallet yet"
             onPress={() => router.push("/bridge")}
           />
           <SettingsRow

@@ -38,6 +38,7 @@ import {
   generateMLDSA65KeyPair as sdkGenerateMLDSA65KeyPair,
   hashMinervaPQTxV1 as sdkHashMinervaPQTxV1,
   minervaDevnet as sdkMinervaDevnet,
+  minervaMainnet as sdkMinervaMainnet,
   minervaTestnet as sdkMinervaTestnet,
   sendPQTransaction as sdkSendPQTransaction,
   resolvePolicyVersion as sdkResolvePolicyVersion,
@@ -89,9 +90,12 @@ export {
 } from "./system-contracts";
 
 // The wallet's devnet is the local Minerva devnet (chain 77137); the public
-// Minerva testnet is chain 77138 (testnet.minervachain.org).
+// Minerva testnet is chain 77138 (testnet.minervachain.org); the mainnet is 77139 (mainnet.minervachain.org).
 export const MINERVA_DEVNET_CHAIN_ID = sdkMinervaDevnet.chainId;
 export const MINERVA_TESTNET_CHAIN_ID = sdkMinervaTestnet.chainId;
+export const MINERVA_MAINNET_CHAIN_ID = sdkMinervaMainnet.chainId;
+/** The network a build uses when nothing pins one: the mainnet (77139) since it launched on 2026-12-04. */
+export const MINERVA_DEFAULT_CHAIN_ID = MINERVA_MAINNET_CHAIN_ID;
 export const MINERVA_DEVNET_RPC_URL = sdkMinervaDevnet.rpcUrls[0] ?? "http://127.0.0.1:18545/rpc";
 export const MINERVA_DEVNET_NODE_RPC_URL = sdkMinervaDevnet.rpcUrls[1] ?? "http://127.0.0.1:8545";
 export const MINERVA_DEVNET_FAUCET_URL = sdkMinervaDevnet.faucetUrls[0] ?? "http://127.0.0.1:18546";
@@ -114,6 +118,7 @@ export const MINERVA_ZERO_HASH = SDK_MINERVA_ZERO_HASH;
 
 export const minervaDevnetNetwork = sdkMinervaDevnet;
 export const minervaTestnetNetwork = sdkMinervaTestnet;
+export const minervaMainnetNetwork = sdkMinervaMainnet;
 export const createMinervaClient = sdkCreateMinervaClient;
 export const createPQAccount = sdkCreatePQAccount;
 export const signPQTransaction = sdkSignPQTransaction;
@@ -139,7 +144,7 @@ export type {
 };
 
 function defineViemMinervaChain(config: MinervaNetworkConfig): Chain {
-  // Networks announced ahead of launch (the Minerva testnet) have no public URL yet.
+  // Custom or not-yet-launched networks may have no public RPC URL.
   let rpcUrl: string;
   try {
     rpcUrl = sdkDefaultMinervaRpcUrl(config);
@@ -169,10 +174,12 @@ function defineViemMinervaChain(config: MinervaNetworkConfig): Chain {
 
 export const minervaDevnet = defineViemMinervaChain(sdkMinervaDevnet);
 export const minervaTestnet = defineViemMinervaChain(sdkMinervaTestnet);
+export const minervaMainnet = defineViemMinervaChain(sdkMinervaMainnet);
 
 export const SUPPORTED_CHAINS = {
   minervaDevnet,
   minervaTestnet,
+  minervaMainnet,
 } as const;
 
 /** Any chain id known to the runtime registry (built-in Minerva networks plus user-added ones). */
@@ -208,6 +215,7 @@ export function chainConfig(chainId: SupportedChainId | number | string): Chain 
 
 export function minervaNetworkConfig(chainId: SupportedChainId | number | string = MINERVA_DEVNET_CHAIN_ID): MinervaNetworkConfig {
   const id = supportedChainId(chainId);
+  if (id === MINERVA_MAINNET_CHAIN_ID) return sdkMinervaMainnet;
   if (id === MINERVA_TESTNET_CHAIN_ID) return sdkMinervaTestnet;
   if (id === MINERVA_DEVNET_CHAIN_ID) return sdkMinervaDevnet;
   const def = getChainDefinition(id) ?? getChainDefinition(MINERVA_DEVNET_CHAIN_ID)!;
@@ -256,7 +264,7 @@ export function explorerTxUrl(hash: string, chainId: SupportedChainId | number |
 
 export function explorerAddressUrl(
   address: string,
-  chainId: SupportedChainId | number | string = MINERVA_TESTNET_CHAIN_ID,
+  chainId: SupportedChainId | number | string = MINERVA_DEFAULT_CHAIN_ID,
 ): string {
   const config = minervaNetworkConfig(chainId);
   const explorer = config.blockExplorerUrls[0] ?? MINERVA_TESTNET_EXPLORER_URL;
@@ -265,7 +273,7 @@ export function explorerAddressUrl(
 
 export function explorerProofUrl(
   path: string,
-  chainId: SupportedChainId | number | string = MINERVA_TESTNET_CHAIN_ID,
+  chainId: SupportedChainId | number | string = MINERVA_DEFAULT_CHAIN_ID,
 ): string {
   const config = minervaNetworkConfig(chainId);
   const explorer = config.blockExplorerUrls[0] ?? MINERVA_TESTNET_EXPLORER_URL;
@@ -1104,7 +1112,7 @@ export async function submitMinervaDevPQRawTransaction(
   config: Pick<EvmReadConfig, "chainId" | "rpcUrl" | "pqRelayerUrl"> = {},
 ): Promise<MinervaDevPQRawSubmitReceipt> {
   const raw = assertHexBytes(rawTransaction, "rawTransaction");
-  const chainId = supportedChainId(config.chainId ?? MINERVA_TESTNET_CHAIN_ID);
+  const chainId = supportedChainId(config.chainId ?? MINERVA_DEFAULT_CHAIN_ID);
   const submitViaRpc = async (): Promise<MinervaDevPQRawSubmitReceipt> => {
     const transactionHash = await sendRawMinervaPQTxV1(
       raw,
@@ -1126,7 +1134,8 @@ export async function submitMinervaDevPQRawTransaction(
       rawTransaction: raw,
     });
 
-  if (chainId === MINERVA_TESTNET_CHAIN_ID && !config.pqRelayerUrl) {
+  // Public networks: the node accepts raw PQ transactions over RPC; the relayer is the fallback.
+  if ((chainId === MINERVA_TESTNET_CHAIN_ID || chainId === MINERVA_MAINNET_CHAIN_ID) && !config.pqRelayerUrl) {
     try {
       return await submitViaRpc();
     } catch (rpcError) {
@@ -1134,7 +1143,7 @@ export async function submitMinervaDevPQRawTransaction(
         return await submitViaRelayer();
       } catch (relayerError) {
         throw new Error(
-          `Could not submit MinervaPQTxV1 on Minerva Testnet. RPC minerva_sendRawPQTransaction failed: ${errorMessage(
+          `Could not submit MinervaPQTxV1 on chain ${chainId}. RPC minerva_sendRawPQTransaction failed: ${errorMessage(
             rpcError,
           )}; relayer fallback failed: ${errorMessage(relayerError)}`,
         );
@@ -1274,6 +1283,165 @@ export async function sendMinervaDevPQTransfer(
     gasTipCap: usedFeeCaps?.gasTipCap.toString(),
     gasFeeCap: usedFeeCaps?.gasFeeCap.toString(),
     gas: gasLimit.toString(),
+  };
+}
+
+const minervaAccountFactoryAbi = [
+  {
+    type: "function",
+    name: "createAccount",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "salt", type: "bytes32" },
+      { name: "pqPublicKey", type: "bytes" },
+    ],
+    outputs: [{ name: "account", type: "address" }],
+  },
+] as const;
+
+/** Gas for a direct call from a counterfactual account: the node's estimate plus a margin, else the default. */
+async function estimateDirectCallGas(
+  config: Pick<EvmReadConfig, "chainId" | "rpcUrl">,
+  call: { from: Hex; to: Hex; valueWei: bigint; data: Hex },
+): Promise<bigint> {
+  const estimate = decodeHexQuantity(
+    await optionalJsonRpc<string>(config, "eth_estimateGas", [
+      { from: call.from, to: call.to, value: `0x${call.valueWei.toString(16)}`, data: call.data },
+    ]),
+  );
+  if (estimate === undefined || estimate === 0n) return DEFAULT_PQ_GAS_LIMIT;
+  const withMargin = (estimate * 13n) / 10n;
+  return withMargin < 60_000n ? 60_000n : withMargin;
+}
+
+/**
+ * Sends a call from a Minerva account that has no contract yet (a counterfactual account, the
+ * state of every account that has only received MRV so far). The node binds the sender to
+ * CREATE2(publicKey, salt) at policy version 0 and executes the MinervaPQTxV1 envelope like an
+ * EOA transaction: `to`, `value` and `data` are the call itself, there is no inner
+ * authorization and no contract nonce. Deployment is not required to spend; it only adds the
+ * smart-account features (key rotation, device keys), see deployMinervaPQAccountFromAccount.
+ */
+export async function sendMinervaPQDirectCall(
+  args: {
+    accountAddress: Hex;
+    target: Hex;
+    valueWei: string | bigint;
+    data?: Hex;
+    publicKey: Hex;
+    privateKey: Hex;
+    salt?: Hex;
+    nativeTransactionNonce?: string | bigint;
+    gas?: string | bigint;
+    fee?: { gasTipCap: string | bigint; gasFeeCap: string | bigint };
+  },
+  config: Pick<EvmReadConfig, "chainId" | "rpcUrl" | "pqRelayerUrl"> = {},
+): Promise<MinervaDevPQTransferReceipt> {
+  const chainId = supportedChainId(config.chainId ?? MINERVA_DEVNET_CHAIN_ID);
+  const client = createPublicClient({
+    chain: chainConfig(chainId),
+    transport: http(config.rpcUrl ?? defaultMinervaRpcUrl(chainId)),
+  });
+  const accountAddress = getAddress(args.accountAddress) as Hex;
+  const target = getAddress(args.target) as Hex;
+  const valueWei = BigInt(args.valueWei);
+  const data = assertHexBytes(args.data ?? "0x", "data");
+  const salt = assertHexBytes(args.salt ?? MINERVA_ZERO_HASH, "factorySalt", 32);
+  const derived = deriveMinervaPQAccountAddress(args.publicKey, salt);
+  if (derived.toLowerCase() !== accountAddress.toLowerCase()) {
+    throw new Error(`The signing key derives ${derived}, not ${accountAddress}; a rotated account must be deployed to spend.`);
+  }
+  const nativeTransactionNonce =
+    args.nativeTransactionNonce !== undefined
+      ? quantityToBigInt(args.nativeTransactionNonce, "nativeTransactionNonce")
+      : await getPendingNativeTransactionNonce(client, accountAddress);
+  const gasLimit =
+    args.gas !== undefined
+      ? BigInt(args.gas)
+      : await estimateDirectCallGas({ chainId, rpcUrl: config.rpcUrl }, { from: accountAddress, to: target, valueWei, data });
+  let receipt: MinervaDevPQRawSubmitReceipt | undefined;
+  let submitError: unknown;
+  let usedFeeCaps: MinervaFeeCaps | undefined;
+  for (let attempt = 0; attempt <= PQ_REPLACEMENT_RETRY_LIMIT; attempt++) {
+    const feeCaps: MinervaFeeCaps = args.fee
+      ? {
+          gasTipCap: BigInt(args.fee.gasTipCap) * (1n << BigInt(attempt)),
+          gasFeeCap: BigInt(args.fee.gasFeeCap) * (1n << BigInt(attempt)),
+        }
+      : await readMinervaPQFeeCaps({ chainId, rpcUrl: config.rpcUrl }, attempt);
+    usedFeeCaps = feeCaps;
+    const signed = signMinervaPQTxV1({
+      chainId,
+      nonce: nativeTransactionNonce,
+      gasTipCap: feeCaps.gasTipCap,
+      gasFeeCap: feeCaps.gasFeeCap,
+      gas: gasLimit,
+      account: accountAddress,
+      factorySalt: salt,
+      to: target,
+      value: valueWei,
+      data,
+      pqPublicKey: args.publicKey,
+      pqPrivateKey: args.privateKey,
+      policyVersion: 0,
+    });
+    try {
+      receipt = await submitMinervaDevPQRawTransaction(signed.rawTransaction, config);
+      break;
+    } catch (error) {
+      submitError = error;
+      if (!isReplacementUnderpricedError(error) || attempt === PQ_REPLACEMENT_RETRY_LIMIT) throw error;
+    }
+  }
+  if (!receipt) throw submitError instanceof Error ? submitError : new Error(errorMessage(submitError));
+  return {
+    ok: receipt.ok,
+    accountAddress,
+    target,
+    valueWei: valueWei.toString(),
+    data,
+    nonce: "0",
+    transactionHash: receipt.transactionHash,
+    blockNumber: receipt.blockNumber ?? "0",
+    status: receipt.status,
+    signerMode: receipt.signerMode,
+    rawTransactionType: receipt.rawTransactionType,
+    nativeTransactionNonce: nativeTransactionNonce.toString(),
+    gasTipCap: usedFeeCaps?.gasTipCap.toString(),
+    gasFeeCap: usedFeeCaps?.gasFeeCap.toString(),
+    gas: gasLimit.toString(),
+  };
+}
+
+/**
+ * Deploys the account's contract with the account's own MRV: a direct call to the
+ * MinervaAccountFactory's createAccount(salt, publicKey). Needed only for key rotation and
+ * device keys; plain spending works without it. Networks with a faucet can deploy through it
+ * instead (deployMinervaDevPQAccount).
+ */
+export async function deployMinervaPQAccountFromAccount(
+  args: { publicKey: Hex; privateKey: Hex; salt?: Hex },
+  config: Pick<EvmReadConfig, "chainId" | "rpcUrl" | "pqRelayerUrl"> = {},
+): Promise<MinervaDevPQDeployReceipt> {
+  const salt = assertHexBytes(args.salt ?? MINERVA_ZERO_HASH, "factorySalt", 32);
+  const accountAddress = deriveMinervaPQAccountAddress(args.publicKey, salt);
+  const receipt = await sendMinervaPQDirectCall(
+    {
+      accountAddress,
+      target: MINERVA_ACCOUNT_FACTORY as Hex,
+      valueWei: 0n,
+      data: encodeFunctionData({ abi: minervaAccountFactoryAbi, functionName: "createAccount", args: [salt, args.publicKey] }),
+      publicKey: args.publicKey,
+      privateKey: args.privateKey,
+      salt,
+    },
+    config,
+  );
+  return {
+    accountAddress,
+    deployed: receipt.status === "success" || receipt.status === "0x1",
+    transactionHash: receipt.transactionHash,
+    deploymentBlockNumber: receipt.blockNumber,
   };
 }
 

@@ -83,7 +83,7 @@ export function DappConnection({
           <p className="text-sm text-mv-mist">
             {request?.siteConnected && !request.connected
               ? "This site is connected to another account. Approve to let it see the account selected below."
-              : "Allow this site to view your Minerva Account address on Minerva Testnet."}
+              : "Allow this site to view your Minerva Account address on the Minerva network."}
           </p>
         </header>
 

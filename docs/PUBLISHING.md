@@ -1,20 +1,20 @@
 # Publishing — Minerva Wallet
 
-Status: **NOT mainnet-ready.** This checklist is the path from the current
-testnet-capable prototype to (a) a labelled testnet beta and (b) a public
+Status: the Minerva mainnet (77139) launched on 2026-12-04 and is the wallet's
+default network since 0.3.0; the external security review below is still open.
+This checklist is the path to (a) a labelled testnet beta and (b) a public
 release. Items are ordered; do not skip the blockers.
 
 ## Scope decision (do this first)
 
-Minerva Wallet currently runs on **Minerva Devnet (77137)** and **Minerva
-Testnet (77138)** only. There is no Mainnet chain config. Choose:
+Minerva Wallet ships **Minerva mainnet (77139, default)**, **Minerva Testnet
+(77138)** and **Minerva Devnet (77137)** as built-in networks. Choose:
 
 - **Path A — Testnet beta** (recommended now): TestFlight + Play internal
   testing + unlisted Chrome extension, clearly labelled "Testnet". Achievable
   with the items below.
-- **Path B — Public mainnet wallet**: additionally requires a Minerva Mainnet
-  chain config, an external security audit, and recovery hardening beyond the
-  encrypted Recovery Kit. Out of scope until those land.
+- **Path B — Public mainnet wallet**: additionally requires an external
+  security audit and recovery hardening beyond the encrypted Recovery Kit.
 
 ## Build profiles
 
@@ -24,7 +24,7 @@ Testnet (77138)** only. There is no Mainnet chain config. Choose:
 |---|---|---|---|---|
 | `development` | local dev client | on | off | env |
 | `testnet-beta` | TestFlight / Play internal | off | required | Testnet 77138 |
-| `production` | store release (Path B only) | off | required | env / mainnet |
+| `production` | store release (Path B only) | off | required | Mainnet 77139 |
 
 Build: `eas build --profile testnet-beta --platform all`
 Submit: `eas submit --profile production --platform ios|android`
@@ -55,7 +55,7 @@ Submit: `eas submit --profile production --platform ios|android`
 
 ## Blockers before a PUBLIC MAINNET release (Path B)
 
-- [ ] Minerva Mainnet chain config in `@minerva/evm` + a real go/no-go.
+- [x] Minerva Mainnet chain config in `@minerva/evm` (77139, launched 2026-12-04).
 - [ ] External security review of: the ML-DSA PQ tx path
       (`signMinervaPQTxV1`/`sendRawMinervaPQTxV1`), the precompile interaction
       (`MINERVA_MLDSA65_PRECOMPILE`), on-device key storage

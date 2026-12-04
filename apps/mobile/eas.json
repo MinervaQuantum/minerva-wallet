@@ -27,7 +27,7 @@
         "EXPO_PUBLIC_MINERVA_RPC_URL": "https://testnet.minervachain.org/rpc",
         "EXPO_PUBLIC_MINERVA_FAUCET_URL": "https://testnet.minervachain.org",
         "EXPO_PUBLIC_MINERVA_PQ_RELAYER_URL": "https://testnet.minervachain.org",
-        "EXPO_PUBLIC_MINERVA_WALLET_VERSION": "0.1.1",
+        "EXPO_PUBLIC_MINERVA_WALLET_VERSION": "0.3.0",
         "EXPO_PUBLIC_MINERVA_REQUIRE_BIOMETRIC": "1"
       }
     },
@@ -39,11 +39,11 @@
       },
       "env": {
         "EXPO_PUBLIC_MINERVA_DEBUG": "0",
-        "EXPO_PUBLIC_MINERVA_CHAIN_ID": "77138",
-        "EXPO_PUBLIC_MINERVA_RPC_URL": "https://testnet.minervachain.org/rpc",
-        "EXPO_PUBLIC_MINERVA_FAUCET_URL": "https://testnet.minervachain.org",
-        "EXPO_PUBLIC_MINERVA_PQ_RELAYER_URL": "https://testnet.minervachain.org",
-        "EXPO_PUBLIC_MINERVA_WALLET_VERSION": "0.1.1",
+        "EXPO_PUBLIC_MINERVA_CHAIN_ID": "77139",
+        "EXPO_PUBLIC_MINERVA_RPC_URL": "https://mainnet.minervachain.org/rpc",
+        "EXPO_PUBLIC_MINERVA_PQ_RELAYER_URL": "https://mainnet.minervachain.org",
+        "EXPO_PUBLIC_MINERVA_INDEXER_URL": "https://mainnet.minervachain.org/api/indexer",
+        "EXPO_PUBLIC_MINERVA_WALLET_VERSION": "0.3.0",
         "EXPO_PUBLIC_MINERVA_REQUIRE_BIOMETRIC": "1"
       }
     }

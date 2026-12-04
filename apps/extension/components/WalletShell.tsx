@@ -522,6 +522,20 @@ export function WalletShell() {
           <ChevronDown size={14} className="text-mv-mist shrink-0" />
         </button>
         <div className="flex items-center gap-2 shrink-0">
+          <select
+            aria-label="Network"
+            title="Network"
+            className="max-w-[112px] rounded-md border border-mv-line bg-mv-panel px-1.5 py-1 text-[11px] text-mv-bone hover:border-mv-line-strong disabled:opacity-40"
+            value={w.chainId}
+            disabled={w.busy}
+            onChange={(e) => void w.switchNetwork(Number(e.target.value))}
+          >
+            {w.networks.map((n) => (
+              <option key={n.chainId} value={n.chainId}>
+                {n.name}
+              </option>
+            ))}
+          </select>
           <button
             className="text-mv-mist hover:text-mv-bone disabled:opacity-40"
             title="Refresh"
@@ -575,7 +589,7 @@ export function WalletShell() {
             <WarningCard
               severity="info"
               title="Account not deployed yet"
-              detail="The 0x address is reserved. Fund it from the faucet, then a send will deploy it."
+              detail="The 0x address is reserved. Fund it with MRV (the testnet has a faucet), then a send will deploy it."
             />
           ) : null}
 

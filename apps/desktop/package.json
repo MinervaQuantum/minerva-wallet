@@ -1,6 +1,6 @@
 {
   "name": "@minerva/desktop",
-  "version": "0.2.1",
+  "version": "0.3.2",
   "private": true,
   "scripts": {
     "gen:icons": "tauri icon ../mobile/assets/icon.png",

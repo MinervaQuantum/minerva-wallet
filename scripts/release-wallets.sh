@@ -10,7 +10,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="$(node -e 'console.log(require(process.argv[1]).expo.version)' "$ROOT_DIR/apps/mobile/app.json")"
 OUT="${MINERVA_RELEASE_DIR:-$ROOT_DIR/release/$VERSION}"
 SKIP=",${MINERVA_SKIP:-},"
-export EXPO_PUBLIC_MINERVA_CHAIN_ID="${EXPO_PUBLIC_MINERVA_CHAIN_ID:-77138}"
+export EXPO_PUBLIC_MINERVA_CHAIN_ID="${EXPO_PUBLIC_MINERVA_CHAIN_ID:-77139}"
 export EXPO_PUBLIC_MINERVA_WALLET_VERSION="$VERSION"
 export CI=true
 mkdir -p "$OUT"

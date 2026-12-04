@@ -249,8 +249,8 @@ export default function Networks() {
 
         <WarningCard
           severity="info"
-          title="Mainnet is reserved"
-          detail="Chain id 77139 is announced but not serving blocks. It becomes switchable the moment a public RPC answers."
+          title="Minerva mainnet is the default"
+          detail="Chain id 77139 is live and selected for new profiles. The testnet (77138) stays available for testing; your accounts have the same address on both."
         />
       </View>
     </PageContainer>

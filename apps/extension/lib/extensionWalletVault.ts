@@ -8,6 +8,7 @@ import {
 import {
   deriveMinervaPQAccountAddress,
   generateMLDSA65KeyPair,
+  MINERVA_DEFAULT_CHAIN_ID,
   MINERVA_TESTNET_CHAIN_ID,
   MINERVA_ZERO_HASH,
   readMinervaDevPQAccount,
@@ -181,6 +182,7 @@ function normalizeProfile(value: unknown): ExtensionPQWalletProfile {
   }
   return {
     version: 1,
+    // Profiles written before the chain id was stored were all created on the testnet.
     chainId: profile.chainId ?? MINERVA_TESTNET_CHAIN_ID,
     currentKey: profile.currentKey,
     deploymentKey: profile.deploymentKey,
@@ -347,7 +349,7 @@ function freshProfile(): ExtensionPQWalletProfile {
   const key = generateMLDSA65KeyPair(randomBytes(32));
   return {
     version: 1,
-    chainId: MINERVA_TESTNET_CHAIN_ID,
+    chainId: MINERVA_DEFAULT_CHAIN_ID,
     currentKey: key,
     deploymentKey: key,
     deploymentPublicKey: key.publicKey,

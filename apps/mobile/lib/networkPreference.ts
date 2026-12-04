@@ -1,12 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { MINERVA_DEVNET_CHAIN_ID, MINERVA_TESTNET_CHAIN_ID, getChainDefinition, listChains, type MinervaChainDefinition } from "@minerva/evm";
+import { MINERVA_DEVNET_CHAIN_ID, MINERVA_MAINNET_CHAIN_ID, MINERVA_TESTNET_CHAIN_ID, getChainDefinition, listChains, type MinervaChainDefinition } from "@minerva/evm";
 
 const STORAGE_KEY = "minerva.wallet.network.v1";
 
 /** The networks every build ships with. Custom networks are added at runtime (see lib/networks.ts). */
 export const SELECTABLE_CHAINS = [
-  { id: MINERVA_DEVNET_CHAIN_ID, name: "Minerva Devnet" },
+  { id: MINERVA_MAINNET_CHAIN_ID, name: "Minerva" },
   { id: MINERVA_TESTNET_CHAIN_ID, name: "Minerva Testnet" },
+  { id: MINERVA_DEVNET_CHAIN_ID, name: "Minerva Devnet" },
 ] as const;
 
 export type SelectableChainId = number;

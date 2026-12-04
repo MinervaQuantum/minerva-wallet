@@ -14,6 +14,8 @@ export interface Bookmark {
 
 export const SUGGESTED_LINKS: ReadonlyArray<{ url: string; title: string; detail: string }> = [
   { url: "https://minervachain.org", title: "Minerva", detail: "Network home and documentation" },
+  { url: "https://mainnet.minervachain.org", title: "Minerva mainnet", detail: "Explorer, bridge and network facts" },
+  { url: "https://mainnet.minervachain.org/bridge", title: "Minerva Bridge", detail: "Move MRV from Robinhood Chain" },
   { url: "https://testnet.minervachain.org", title: "Minerva Testnet", detail: "Explorer, faucet and testnet tools" },
 ];
 

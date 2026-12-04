@@ -35,7 +35,7 @@ const activeRequests = new Map<
 >();
 
 function injectMainWorldProvider() {
-  const chainId = Number(process.env.PLASMO_PUBLIC_MINERVA_CHAIN_ID ?? 77138) || 77138;
+  const chainId = Number(process.env.PLASMO_PUBLIC_MINERVA_CHAIN_ID ?? 77139) || 77139;
   const source = `(${function installMinervaProvider(CHAIN_ID_HEX: string, NETWORK_VERSION: string) {
     if ((window as unknown as { __minervaWalletProviderInstalled?: boolean }).__minervaWalletProviderInstalled) return;
     (window as unknown as { __minervaWalletProviderInstalled?: boolean }).__minervaWalletProviderInstalled = true;
@@ -153,6 +153,18 @@ function injectMainWorldProvider() {
       }
     }
 
+    /** Lower-case 0x hex for a chain id given as hex, decimal string or number. */
+    function normalizeChainId(value: unknown): string | undefined {
+      const parsed = typeof value === "number" ? value : typeof value === "string" && value.length > 0 ? (value.startsWith("0x") || value.startsWith("0X") ? parseInt(value, 16) : Number(value)) : NaN;
+      return Number.isSafeInteger(parsed) && parsed > 0 ? `0x${parsed.toString(16)}` : undefined;
+    }
+    /** Adopts a chain id and tells the page when it changed (EIP-1193 chainChanged). */
+    function setChain(hex: string) {
+      if (provider.chainId === hex) return;
+      provider.chainId = hex;
+      provider.networkVersion = String(parseInt(hex, 16));
+      emit("chainChanged", hex);
+    }
     function accountsChanged(nextAccounts: string[]): boolean {
       if (providerState.accounts.length !== nextAccounts.length) return true;
       return providerState.accounts.some((account, index) => account.toLowerCase() !== nextAccounts[index]?.toLowerCase());
@@ -169,7 +181,7 @@ function injectMainWorldProvider() {
         const wasConnected = providerState.connected;
         providerState.connected = true;
         provider._state.isConnected = true;
-        if (!wasConnected && announce) emit("connect", { chainId: CHAIN_ID_HEX });
+        if (!wasConnected && announce) emit("connect", { chainId: provider.chainId });
       }
       if (changed && announce) emit("accountsChanged", [...nextAccounts]);
     }
@@ -204,9 +216,8 @@ function injectMainWorldProvider() {
         setDisconnected();
       }
       if (method === "wallet_switchEthereumChain" || method === "wallet_addEthereumChain") {
-        provider.chainId = CHAIN_ID_HEX;
-        provider.networkVersion = NETWORK_VERSION;
-        emit("chainChanged", CHAIN_ID_HEX);
+        const requested = (args.params as Array<{ chainId?: unknown }> | undefined)?.[0]?.chainId;
+        setChain(normalizeChainId(requested) ?? provider.chainId);
       }
 
       return result;
@@ -357,6 +368,11 @@ function injectMainWorldProvider() {
         setAccounts(accounts);
         return;
       }
+      if (data.event === "chainChanged") {
+        const next = normalizeChainId(data.data);
+        if (next) setChain(next);
+        return;
+      }
       if (data.event === "disconnect") {
         if (!providerState.connected && providerState.accounts.length === 0) return;
         setDisconnected();
@@ -366,6 +382,12 @@ function injectMainWorldProvider() {
     window.addEventListener("eip6963:requestProvider", announceProvider);
     announceProvider();
     window.setTimeout(() => {
+      void request({ method: "eth_chainId" })
+        .then((hex) => {
+          const next = normalizeChainId(hex);
+          if (next) setChain(next);
+        })
+        .catch(() => undefined);
       void request({ method: "eth_accounts" }).catch(() => undefined);
     }, 0);
   }.toString()})(${JSON.stringify(`0x${chainId.toString(16)}`)}, ${JSON.stringify(String(chainId))});`;

@@ -14,6 +14,7 @@ import {
   readMinervaDevPQTransferAuthorization,
   requestMinervaDevnetFaucet,
   sendMinervaDevPQTransfer,
+  sendMinervaPQDirectCall,
   signMinervaPQAccountAuthorization,
   type AccountReadSnapshot,
   type EvmReadConfig,
@@ -192,23 +193,11 @@ export async function sendMinervaDevnetWalletPQTransfer(
   const target = args.target ?? "0x000000000000000000000000000000000000dEaD";
   const valueWei = args.valueWei ?? "1000000000000000";
   const data = args.data ?? "0x";
-  let pqAccount = await readMinervaDevPQAccount(minervaDevnetPQDeploymentRequest(profile), {
+  const pqAccount = await readMinervaDevPQAccount(minervaDevnetPQDeploymentRequest(profile), {
     chainId: runtime.chainId,
     pqRelayerUrl: runtime.pqRelayerUrl,
   });
   const accountAddress = pqAccount.accountAddress;
-
-  if (!pqAccount.deployed) {
-    await deployMinervaDevPQAccount(minervaDevnetPQDeploymentRequest(profile), {
-      chainId: runtime.chainId,
-      faucetUrl: runtime.faucetUrl,
-      pqRelayerUrl: runtime.pqRelayerUrl,
-    });
-    pqAccount = await readMinervaDevPQAccount(minervaDevnetPQDeploymentRequest(profile), {
-      chainId: runtime.chainId,
-      pqRelayerUrl: runtime.pqRelayerUrl,
-    });
-  }
 
   if (BigInt(pqAccount.balanceWei) < BigInt(valueWei)) {
     throw new Error(
@@ -217,6 +206,33 @@ export async function sendMinervaDevnetWalletPQTransfer(
   }
 
   const gasKey = minervaDevnetPQNativeGasKey(profile);
+
+  if (!pqAccount.deployed) {
+    // A counterfactual account spends directly: the PQ envelope is the call (no deployment, no
+    // faucet, no contract nonce). The synthetic authorization keeps the pending-transaction
+    // record shape; an empty signature marks the entry as a direct call for speed-up/cancel.
+    const receipt = await sendMinervaPQDirectCall(
+      {
+        accountAddress,
+        publicKey: gasKey.publicKey,
+        privateKey: gasKey.privateKey,
+        salt: pqAccount.salt,
+        target,
+        valueWei,
+        data,
+        fee: args.fee,
+        gas: args.gas,
+      },
+      { chainId: runtime.chainId, rpcUrl: runtime.rpcUrl, pqRelayerUrl: runtime.pqRelayerUrl },
+    );
+    return {
+      pqAccount,
+      authorization: { accountAddress, target, valueWei: BigInt(valueWei).toString(), data, nonce: "0", message: "0x" },
+      signature: "0x",
+      receipt,
+    };
+  }
+
   const authorization = await readMinervaDevPQTransferAuthorization(
     {
       accountAddress,

@@ -24,7 +24,7 @@ export default function ConnectExisting() {
           </Text>
           <Text variant="body" muted className="text-center">
             Minerva Wallet creates a PQ-native Minerva Account controlled by local ML-DSA key material. Existing EOA
-            compatibility can be added later, but it is not used for public-testnet account control.
+            compatibility can be added later, but it is not used for Minerva account control.
           </Text>
         </View>
 

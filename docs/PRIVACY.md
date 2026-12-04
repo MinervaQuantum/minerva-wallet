@@ -1,6 +1,6 @@
 # Minerva Wallet Privacy Policy
 
-Last updated: November 17, 2026. Applies to Minerva Wallet 0.2.1 and later.
+Last updated: November 17, 2026. Applies to Minerva Wallet 0.2.1 and later (current release 0.3.0, 2026-12-04).
 
 Minerva Wallet is a self-custody wallet for the Minerva network. This policy
 explains what data the wallet handles, where that data is stored, when it leaves

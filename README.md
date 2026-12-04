@@ -98,6 +98,43 @@ pnpm forge:test
 
 The wallet apps share the **Minerva Network** brand: dark `mv-black` (`#06071a`) background, `mv-bone` (`#e1e5fb`) text, hairline `mv-line` dividers, Space Grotesk display / Inter body / JetBrains Mono labels. Tokens mirror the Minerva Network website `apps/web/app/globals.css` `@theme` block. See [`docs/visual-specs.md`](docs/visual-specs.md) for the full palette and component table.
 
+## 0.3.2 (2026-12-05)
+
+- **Spending from a fresh mainnet account works.** A Minerva account that has only received MRV
+  has no contract yet (the node's "Counterfactual Minerva Account"). The send path used to deploy
+  it through the faucet first, and the mainnet has no faucet, so the first send from any new
+  mainnet account failed with "Failed to fetch". Counterfactual accounts now send directly:
+  the MinervaPQTxV1 envelope carries the call itself (`sendMinervaPQDirectCall` in
+  `@minerva/evm`), as the node has always allowed at policy version 0. Extension, mobile and
+  desktop sends, dapp transactions, speed-up and cancel all take this path until the account is
+  deployed.
+- Deployment is now self-paid where there is no faucet: a direct call to the account factory
+  (`deployMinervaPQAccountFromAccount`), run automatically before a key rotation.
+
+## 0.3.1 (2026-12-05)
+
+- **Extension: network switch at runtime.** The popup header has a network picker (Minerva,
+  Minerva Testnet) and the dapp provider follows it: `eth_chainId`, RPC passthrough and every
+  signature use the active network, `wallet_switchEthereumChain` / `wallet_addEthereumChain`
+  accept both built-in networks and connected sites receive `chainChanged`. Profiles created on
+  the testnet sign for the mainnet once it is selected (same key, same address). Before this the
+  provider was pinned to the build's chain and answered the bridge's switch request with
+  "Minerva Wallet only supports chain 0x12d52 in this build".
+- Mobile and desktop are rebuilt with the version bump only.
+
+## 0.3.0 (2026-12-04)
+
+- **Minerva mainnet by default.** All three wallets default to the Minerva mainnet (chain 77139,
+  `https://mainnet.minervachain.org`): fresh profiles, the extension build default, the mobile
+  `production` EAS profile and `.env.example`. The testnet (77138) stays a built-in network and is
+  selectable from the network switcher; `.env.testnet.example` and the `testnet-beta` profile still
+  build testnet-first.
+- Account addresses are identical on both networks (same ML-DSA key, same `0x` address), so a
+  testnet account carries over to the mainnet unchanged. The mainnet has no faucet.
+- Copy that called the mainnet reserved or assumed a testnet faucet has been corrected.
+- Built against the mainnet-aware SDK packages `@minervaquantum/chain-config` 0.2.0,
+  `@minervaquantum/pq-native-tx` 0.1.2 and `@minervaquantum/sdk` 0.4.0.
+
 ## 0.2.1 (2026-11-17)
 
 - Extension: the `tabs` permission is no longer requested. Nothing needed it: messaging and opening
@@ -140,7 +177,7 @@ Parity work against MetaMask and Phantom, all platforms unless noted.
   contract without calldata), decoded token and NFT balance changes, explicit acknowledgement
   for critical warnings.
 - **Networks.** Custom RPC networks (probe, add, remove), RPC override for built-ins, live
-  health per network, mainnet 77139 listed as reserved until it answers.
+  health per network. Built-ins: mainnet 77139 (the default since it launched on 2026-12-04), testnet 77138, devnet 77137.
 - **Notifications (mobile).** Local notifications for incoming MRV, confirmations and overdue
   Recovery Kit rehearsals, from an indexer poll in the background (expo-background-fetch) and on
   foreground. No push server.
@@ -168,6 +205,19 @@ were verified by typecheck, the web export and offline unit checks only.
 - Guardian recovery design and the deployment constraint: `docs/guardian-recovery.md`.
 
 ## Current Build Status
+
+**Minerva mainnet (2026-12-04).** The sources now default to the Minerva mainnet (chain 77139,
+genesis `0xc6c1ed20...f7dd07`, `https://mainnet.minervachain.org`): `MINERVA_DEFAULT_CHAIN_ID` in
+`@minerva/evm`, the extension's build-time chain id, the mobile `production` EAS profile and
+`.env.example` all point at it; the testnet stays a built-in network and the `testnet-beta` profile
+and `.env.testnet.example` still select it. Account addresses do not change between networks (same
+key, same address), so a testnet account can be reused on mainnet. Version 0.3.2 was built and
+published on 2026-12-05: `https://testnet.minervachain.org/downloads/0.3.2/` (Chrome and Firefox
+extension zips, static web export, Linux AppImage and .deb, signed Android APK; `SHA256SUMS` signed
+with ML-DSA-65, manifest at `https://testnet.minervachain.org/downloads/latest.json`). The 0.2.1
+artifacts default to the testnet and reach mainnet through the network switcher; the Chrome Web
+Store listing and the macOS/Windows desktop bundles are still at 0.2.1 until the store submission and
+the GitHub release workflow run.
 
 **Minerva testnet (2026-10-23).** Version 0.2.1 of all three wallets targets the relaunched Minerva
 testnet (chain 77138, genesis `0x364c9c46...af38`, `https://testnet.minervachain.org`) by default:
@@ -228,17 +278,18 @@ cp apps/mobile/.env.testnet.example apps/mobile/.env
 pnpm dev:mobile
 ```
 
-The shared defaults are:
+The shared defaults (`apps/mobile/.env.example`) are the mainnet:
 
 ```text
-EXPO_PUBLIC_MINERVA_CHAIN_ID=77138
-EXPO_PUBLIC_MINERVA_RPC_URL=https://testnet.minervachain.org/rpc
-EXPO_PUBLIC_MINERVA_FAUCET_URL=https://testnet.minervachain.org
-EXPO_PUBLIC_MINERVA_PQ_RELAYER_URL=https://testnet.minervachain.org
+EXPO_PUBLIC_MINERVA_CHAIN_ID=77139
+EXPO_PUBLIC_MINERVA_RPC_URL=https://mainnet.minervachain.org/rpc
+EXPO_PUBLIC_MINERVA_PQ_RELAYER_URL=https://mainnet.minervachain.org
+EXPO_PUBLIC_MINERVA_INDEXER_URL=https://mainnet.minervachain.org/api/indexer
 ```
 
 These are also the built-in defaults: with no `EXPO_PUBLIC_*` variables the apps talk to the
-Minerva testnet (chain 77138). The local devnet (77137) needs an explicit `EXPO_PUBLIC_MINERVA_CHAIN_ID`.
+Minerva mainnet (chain 77139, no faucet). The testnet (77138, `.env.testnet.example`) and the local
+devnet (77137) need an explicit `EXPO_PUBLIC_MINERVA_CHAIN_ID`.
 
 Run the wallet acceptance flow against testnet with:
 

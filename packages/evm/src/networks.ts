@@ -1,16 +1,21 @@
 /**
  * Runtime chain registry.
  *
- * The built-in Minerva networks (devnet, testnet and the reserved mainnet id) are always present.
+ * The built-in Minerva networks (devnet, testnet and mainnet, live since 2026-12-04) are always present.
  * Apps register user-added networks ("custom RPC") at boot; every chain-aware helper in this
  * package resolves ids through this registry, so a custom network behaves like a built-in one.
  */
 import {
+  MINERVA_MAINNET_EXPLORER_URL,
+  MINERVA_MAINNET_INDEXER_URL,
+  MINERVA_MAINNET_PQ_RELAYER_URL,
+  MINERVA_MAINNET_RPC_URL as SDK_MINERVA_MAINNET_RPC_URL,
   MINERVA_TESTNET_EXPLORER_URL,
   MINERVA_TESTNET_FAUCET_URL,
   MINERVA_TESTNET_PQ_RELAYER_URL,
   MINERVA_TESTNET_RPC_URL,
   minervaDevnet as sdkMinervaDevnet,
+  minervaMainnet as sdkMinervaMainnet,
   minervaTestnet as sdkMinervaTestnet,
   type MinervaNetworkConfig,
 } from "@minervaquantum/sdk";
@@ -27,13 +32,14 @@ export interface MinervaChainDefinition {
   /** True when the chain runs the Minerva PQ account protocol (precompiles and system contracts). */
   minerva: boolean;
   builtIn: boolean;
-  /** False for networks announced but not yet serving blocks (the reserved mainnet id). */
+  /** False for networks announced but not yet serving blocks. */
   launched: boolean;
   testnet: boolean;
 }
 
 export const MINERVA_MAINNET_CHAIN_ID = 77139;
-export const MINERVA_MAINNET_RPC_URL = "https://rpc.minervachain.org";
+export const MINERVA_MAINNET_RPC_URL = SDK_MINERVA_MAINNET_RPC_URL;
+export { MINERVA_MAINNET_EXPLORER_URL, MINERVA_MAINNET_INDEXER_URL, MINERVA_MAINNET_PQ_RELAYER_URL };
 
 const MRV = { name: "Minerva", symbol: "MRV", decimals: 18 } as const;
 
@@ -70,16 +76,17 @@ const BUILT_IN: MinervaChainDefinition[] = [
     indexerUrl: "https://testnet.minervachain.org/api/indexer",
     explorerUrl: firstUrl(sdkMinervaTestnet.blockExplorerUrls, MINERVA_TESTNET_EXPLORER_URL),
   }),
-  {
-    chainId: MINERVA_MAINNET_CHAIN_ID,
-    name: "Minerva Mainnet",
+  builtInFromSdk(sdkMinervaMainnet, {
+    name: "Minerva",
     rpcUrl: MINERVA_MAINNET_RPC_URL,
+    faucetUrl: undefined,
+    pqRelayerUrl: MINERVA_MAINNET_PQ_RELAYER_URL,
+    indexerUrl: MINERVA_MAINNET_INDEXER_URL,
+    explorerUrl: firstUrl(sdkMinervaMainnet.blockExplorerUrls, MINERVA_MAINNET_EXPLORER_URL),
     nativeCurrency: MRV,
-    minerva: true,
-    builtIn: true,
-    launched: false,
+    launched: true,
     testnet: false,
-  },
+  }),
 ];
 
 const registry = new Map<number, MinervaChainDefinition>(BUILT_IN.map((c) => [c.chainId, c]));

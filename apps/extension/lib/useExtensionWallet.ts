@@ -41,6 +41,15 @@ import {
   writeAutoLockMinutes,
 } from "./extensionSession";
 import {
+  BUILD_CHAIN_ID,
+  onActiveChainChange,
+  readActiveChainId,
+  selectableNetworks,
+  withActiveChain,
+  writeActiveChainId,
+  type SelectableNetwork,
+} from "./extensionNetwork";
+import {
   addCustomToken,
   discoverTrackedTokens,
   readTrackedTokenBalances,
@@ -66,6 +75,10 @@ export interface ExtensionWalletState {
   /** Tracked ERC-20 tokens on the active account's chain with live balances. */
   tokens: TrackedTokenBalance[];
   autoLockMinutes: number;
+  /** The active network; every balance, activity read and signature follows it. */
+  chainId: number;
+  networks: SelectableNetwork[];
+  switchNetwork: (chainId: number) => Promise<void>;
   createWallet: (passcode: string) => Promise<void>;
   unlock: (passcode: string) => Promise<void>;
   restore: (encoded: string, passcode: string) => Promise<void>;
@@ -117,6 +130,7 @@ export function useExtensionWallet(): ExtensionWalletState {
   const [accounts, setAccounts] = useState<ExtensionAccountSummary[]>([]);
   const [tokens, setTokens] = useState<TrackedTokenBalance[]>([]);
   const [autoLockMinutes, setAutoLockState] = useState(15);
+  const [chainId, setChainId] = useState<number>(BUILD_CHAIN_ID);
 
   const profileRef = useRef<ExtensionPQWalletProfile | null>(null);
   const passcodeRef = useRef<string | null>(null);
@@ -148,7 +162,10 @@ export function useExtensionWallet(): ExtensionWalletState {
   }, [refreshAccounts]);
 
   const enterUnlocked = useCallback(
-    async (profile: ExtensionPQWalletProfile, passcode: string, persistSession: boolean) => {
+    async (unlockedProfile: ExtensionPQWalletProfile, passcode: string, persistSession: boolean) => {
+      const activeChainId = await readActiveChainId();
+      setChainId(activeChainId);
+      const profile = withActiveChain(unlockedProfile, activeChainId);
       profileRef.current = profile;
       passcodeRef.current = passcode;
       setSnapshot(null);
@@ -209,6 +226,38 @@ export function useExtensionWallet(): ExtensionWalletState {
       cancelled = true;
     };
   }, [enterUnlocked, refreshAccounts]);
+
+  // The active network: read once, then follow switches made here, on another surface or by a
+  // connected site through wallet_switchEthereumChain.
+  useEffect(() => {
+    let cancelled = false;
+    void readActiveChainId().then((id) => {
+      if (!cancelled) setChainId(id);
+    });
+    const unsubscribe = onActiveChainChange((id) => {
+      setChainId(id);
+      const passcode = passcodeRef.current;
+      const current = profileRef.current;
+      if (statusRef.current !== "unlocked" || !passcode || !current || current.chainId === id) return;
+      const profile = withActiveChain(current, id);
+      profileRef.current = profile;
+      setSnapshot(null);
+      setTokens([]);
+      void loadLiveState(profile, passcode).catch((e) => setError(messageOf(e)));
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [loadLiveState]);
+
+  const switchNetwork = useCallback(async (next: number) => {
+    try {
+      await writeActiveChainId(next);
+    } catch (e) {
+      setError(messageOf(e));
+    }
+  }, []);
 
   // React to changes made by other surfaces (options page, background auto-lock alarm).
   useEffect(() => {
@@ -549,6 +598,9 @@ export function useExtensionWallet(): ExtensionWalletState {
     activeAccount: accounts.find((a) => a.active) ?? null,
     tokens,
     autoLockMinutes,
+    chainId,
+    networks: selectableNetworks(),
+    switchNetwork,
     createWallet,
     unlock,
     restore,

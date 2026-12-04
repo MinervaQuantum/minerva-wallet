@@ -136,7 +136,7 @@ export default function DappBrowser() {
   const go = useCallback((input: string) => {
     const url = normalizeBrowserUrl(input);
     if (!url) {
-      setInputError("Enter an https address, for example testnet.minervachain.org.");
+      setInputError("Enter an https address, for example mainnet.minervachain.org.");
       return;
     }
     setInputError(undefined);

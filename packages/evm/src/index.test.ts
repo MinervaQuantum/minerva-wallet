@@ -15,7 +15,10 @@ import {
   MINERVA_DEVNET_CHAIN_ID,
   MINERVA_PQ_TX_CONTEXT,
   MINERVA_PQ_TX_TYPE_HEX,
+  MINERVA_DEFAULT_CHAIN_ID,
+  MINERVA_MAINNET_CHAIN_ID,
   MINERVA_TESTNET_CHAIN_ID,
+  getChainDefinition,
   MINERVA_TESTNET_EXPLORER_URL,
   MINERVA_TESTNET_FAUCET_URL,
   MINERVA_TESTNET_INDEXER_URL,
@@ -83,6 +86,11 @@ expect(
   "chain ID must be domain separated into the signing hash",
 );
 expect(defaultMinervaRpcUrl(MINERVA_TESTNET_CHAIN_ID) === MINERVA_TESTNET_RPC_URL, "testnet RPC default must be live public RPC");
+expect(MINERVA_DEFAULT_CHAIN_ID === MINERVA_MAINNET_CHAIN_ID && MINERVA_MAINNET_CHAIN_ID === 77139, "the default network must be the mainnet");
+expect(defaultMinervaRpcUrl(MINERVA_MAINNET_CHAIN_ID) === "https://mainnet.minervachain.org/rpc", "mainnet RPC default must be the public mainnet RPC");
+expect(defaultMinervaPQRelayerUrl(MINERVA_MAINNET_CHAIN_ID) === "https://mainnet.minervachain.org", "mainnet PQ relayer default must share the mainnet origin");
+expect(defaultMinervaIndexerUrl(MINERVA_MAINNET_CHAIN_ID) === "https://mainnet.minervachain.org/api/indexer", "mainnet indexer default must be the public indexer");
+expect(getChainDefinition(MINERVA_MAINNET_CHAIN_ID)?.launched === true && getChainDefinition(MINERVA_MAINNET_CHAIN_ID)?.faucetUrl === undefined, "mainnet must be launched and have no faucet");
 expect(
   defaultMinervaFaucetUrl(MINERVA_TESTNET_CHAIN_ID) === MINERVA_TESTNET_FAUCET_URL,
   "testnet faucet default must share the live public origin",
