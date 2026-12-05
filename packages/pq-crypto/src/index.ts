@@ -17,6 +17,11 @@ export interface MLDSA65KeyPair {
 
 export interface MLDSA65SignOptions {
   context?: string | Uint8Array;
+  /**
+   * Hedged signing (fresh randomness mixed into every signature, the FIPS 204
+   * recommendation) is the default. Pass true only for reproducible test vectors:
+   * deterministic signing makes fault attacks on the signing device easier.
+   */
   deterministic?: boolean;
 }
 
@@ -247,7 +252,7 @@ export function signMLDSA65(
 
   const signature = ml_dsa65.sign(messageBytes(message), secretKey, {
     context: contextBytes(options.context),
-    extraEntropy: options.deterministic === false ? undefined : false,
+    extraEntropy: options.deterministic === true ? false : undefined,
   });
   return bytesToHex(signature);
 }
