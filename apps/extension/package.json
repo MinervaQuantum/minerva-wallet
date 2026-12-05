@@ -1,6 +1,6 @@
 {
   "name": "@minerva/extension",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "private": true,
   "displayName": "Minerva Wallet",
   "description": "Minerva Wallet browser extension: a post-quantum (ML-DSA-65) smart account on the Minerva network.",

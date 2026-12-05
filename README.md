@@ -98,6 +98,24 @@ pnpm forge:test
 
 The wallet apps share the **Minerva Network** brand: dark `mv-black` (`#06071a`) background, `mv-bone` (`#e1e5fb`) text, hairline `mv-line` dividers, Space Grotesk display / Inter body / JetBrains Mono labels. Tokens mirror the Minerva Network website `apps/web/app/globals.css` `@theme` block. See [`docs/visual-specs.md`](docs/visual-specs.md) for the full palette and component table.
 
+## 0.4.0 (2026-12-06)
+
+- **Hash-based accounts (MHL-1).** Create account (extension) and onboarding / Add account (mobile,
+  desktop) offer a second key type: an MHL-1 hash-based key whose security rests on keccak256
+  alone. It is enabled only on a network where the `minervaHashLadder` upgrade is active (the
+  testnet from block 307,000; mainnet not scheduled) and otherwise shows the scheduled block or
+  that the network needs the upgrade. A hash-based key signs transactions only (65,536 per key;
+  the Security screen shows how many are left) and is rotated in place, keeping the address. Two
+  rules protect its one-time keys: a pending nonce is never signed twice (every signed transaction
+  is journaled in the encrypted profile before it is broadcast, and a retry rebroadcasts the same
+  bytes; no speed-up or cancel), and a rotation is pinned to the nonce its new key was built for
+  and saved before signing, so an interrupted rotation is recovered from the chain. Message
+  signing and device keys are refused for hash-based accounts.
+- **Hedged ML-DSA-65 signing.** Every signature now mixes in fresh randomness, as FIPS 204
+  recommends; signing was deterministic before. Nothing changes for the network.
+- Extension: one signing lock shared by the popup and the background worker for hash-based
+  accounts, and the Recovery Kit seed check only runs when a kit is imported.
+
 ## 0.3.2 (2026-12-05)
 
 - **Spending from a fresh mainnet account works.** A Minerva account that has only received MRV

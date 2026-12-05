@@ -2,7 +2,7 @@
   "expo": {
     "name": "Minerva Wallet",
     "slug": "minerva-wallet",
-    "version": "0.3.2",
+    "version": "0.4.0",
     "orientation": "portrait",
     "scheme": "minerva",
     "userInterfaceStyle": "dark",
@@ -24,7 +24,7 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#06071a"
       },
-      "versionCode": 7
+      "versionCode": 8
     },
     "web": {
       "bundler": "metro",
