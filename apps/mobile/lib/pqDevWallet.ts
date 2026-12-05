@@ -1,8 +1,10 @@
 import * as Crypto from "expo-crypto";
 import { getKeyVault } from "@minerva/keystore";
 import {
+  createHashLadderAccount,
   deriveMinervaPQAccountAddress,
   generateMLDSA65KeyPair,
+  type HashLadderJournal,
   MINERVA_DEVNET_CHAIN_ID,
   MINERVA_TESTNET_CHAIN_ID,
   MINERVA_ZERO_HASH,
@@ -20,7 +22,9 @@ import {
   type PasscodeEncryptedPayload,
   verifyMLDSA65,
 } from "@minerva/pq-crypto";
+import { mhl1AccountKey, mhl1KeyStartNonce } from "@minervaquantum/pq-native-tx";
 import { markRehearsed } from "@/lib/backupState";
+import { keccak256 } from "@/lib/dapp/hashing";
 
 const LEGACY_DEV_PQ_KEY_STORAGE_KEY = "minerva.devnet.mldsa65.key.v1";
 const LEGACY_RAW_PROFILE_PREFIX = "minerva.wallet.mldsa65.profile.v2";
@@ -33,9 +37,36 @@ const DEV_PQ_RESTORE_VALIDATION_MESSAGE = "0x71756269746f722d6465766e65742d72657
 const DEFAULT_CHAIN_ID = MINERVA_TESTNET_CHAIN_ID;
 const SUPPORTED_MINERVA_CHAIN_IDS = [MINERVA_DEVNET_CHAIN_ID, MINERVA_TESTNET_CHAIN_ID] as const;
 
+/** Account key type. "hash-ladder" accounts are controlled by an MHL-1 key (algorithm 2). */
+export type MinervaKeyType = "mldsa65" | "hash-ladder";
+
+/**
+ * Secret material of a hash-ladder account. `journal` maps "chainId:nonce" to the raw
+ * transaction signed at that nonce, so a pending nonce is never signed twice (see
+ * wallet/packages/evm/src/hashLadder.ts). It lives inside the encrypted profile.
+ */
+export interface MinervaHashLadderMaterial {
+  seed: Hex;
+  accountKey: Hex;
+  journal: Record<string, Hex>;
+  /**
+   * Seed of a rotation that was signed but whose result is not saved yet. It is written before
+   * the rotation is signed, so a crash between broadcast and saving the new key cannot lose the
+   * key that will control the account once the rotation is mined.
+   */
+  pendingRotationSeed?: Hex;
+}
+
 export interface MinervaDevPQWalletProfile {
   version: 2;
   chainId?: number;
+  /**
+   * Absent on ML-DSA-65 profiles (every profile written before hash-ladder accounts). "mldsa65"
+   * is accepted when read but never written, so ML-DSA profiles keep their exact shape.
+   */
+  keyType?: MinervaKeyType;
+  /** Present for keyType "hash-ladder". The ML-DSA keys of such a profile never control the account. */
+  hashLadder?: MinervaHashLadderMaterial;
   currentKey: MLDSA65KeyPair;
   deploymentKey?: MLDSA65KeyPair;
   deploymentPublicKey: Hex;
@@ -58,6 +89,10 @@ export interface MinervaWalletPreview {
   lastRotationAt?: string;
   lastRotationTransactionHash?: Hex;
   updatedAt: string;
+  /** Only on hash-ladder accounts, so the plaintext preview of an ML-DSA profile is unchanged. */
+  keyType?: "hash-ladder";
+  /** Public 72-byte MHL-1 account key (hash-ladder accounts only), to read signatures left while locked. */
+  hashLadderAccountKey?: Hex;
 }
 
 export type WalletBootState =
@@ -94,6 +129,7 @@ export interface MinervaDevPQWalletBackupPreview {
   currentPublicKeyCommitment?: Hex;
   keyVersion: number;
   lastRotationAt?: string;
+  keyType: MinervaKeyType;
 }
 
 interface StoredProfileV2 extends Partial<Omit<MinervaDevPQWalletProfile, "version" | "currentKey">> {
@@ -207,6 +243,7 @@ function normalizeProfile(
   value: StoredProfileV2,
   currentKey: MLDSA65KeyPair,
   chainId = DEFAULT_CHAIN_ID,
+  verifyHashLadder = true,
 ): MinervaDevPQWalletProfile {
   const parsedDeploymentKey = parseKey(value.deploymentKey);
   const deploymentPublicKey = assertHex(value.deploymentPublicKey)
@@ -236,6 +273,48 @@ function normalizeProfile(
     keyVersion: typeof value.keyVersion === "number" && value.keyVersion > 0 ? value.keyVersion : 1,
     lastRotationAt: typeof value.lastRotationAt === "string" ? value.lastRotationAt : undefined,
     lastRotationTransactionHash: assertHex(value.lastRotationTransactionHash) ? value.lastRotationTransactionHash : undefined,
+    ...normalizeHashLadder(value, verifyHashLadder),
+  };
+}
+
+function isHexOfBytes(value: unknown, bytes: number): value is Hex {
+  return typeof value === "string" && new RegExp(`^0x[0-9a-fA-F]{${bytes * 2}}$`).test(value);
+}
+
+/**
+ * Keeps the hash-ladder section through unlock, backup export and restore. ML-DSA profiles get no
+ * new field, so their stored and exported JSON is byte-for-byte what it was before.
+ *
+ * `verify` recomputes the account key from the seed (about a second on a desktop JIT, longer on a
+ * phone). It runs for every Recovery Kit that is read; the encrypted on-device profile is
+ * authenticated by AES-GCM and written only by this app, so unlock skips it.
+ */
+function normalizeHashLadder(value: StoredProfileV2, verify: boolean): Pick<MinervaDevPQWalletProfile, "keyType" | "hashLadder"> {
+  if (value.keyType === undefined || value.keyType === ("mldsa65" as string)) return {};
+  if (value.keyType !== "hash-ladder") throw new Error("Unknown account key type.");
+  const material = value.hashLadder;
+  if (!isHexOfBytes(material?.seed, 32) || !isHexOfBytes(material?.accountKey, 72)) {
+    throw new Error("Recovery Kit is missing the hash-based key.");
+  }
+  if (!assertHex(value.accountAddress)) throw new Error("Recovery Kit is missing the hash-based account address.");
+  if (verify) {
+    const expected = mhl1AccountKey(material.seed, mhl1KeyStartNonce(material.accountKey));
+    if (expected.toLowerCase() !== material.accountKey.toLowerCase()) throw new Error("Hash-based key verification failed.");
+  }
+  const journal: Record<string, Hex> = {};
+  if (isRecord(material.journal)) {
+    for (const [key, raw] of Object.entries(material.journal)) {
+      if (/^\d+:\d+$/.test(key) && assertHex(raw)) journal[key] = raw;
+    }
+  }
+  return {
+    keyType: "hash-ladder",
+    hashLadder: {
+      seed: material.seed,
+      accountKey: material.accountKey,
+      journal,
+      ...(isHexOfBytes(material.pendingRotationSeed, 32) ? { pendingRotationSeed: material.pendingRotationSeed } : {}),
+    },
   };
 }
 
@@ -246,7 +325,7 @@ function parseStoredProfile(value: string | null, chainId = DEFAULT_CHAIN_ID): M
   return currentKey ? normalizeProfile(parsed, currentKey, chainId) : undefined;
 }
 
-function parseProfileObject(value: unknown, chainId = DEFAULT_CHAIN_ID): MinervaDevPQWalletProfile {
+function parseProfileObject(value: unknown, chainId = DEFAULT_CHAIN_ID, verifyHashLadder = true): MinervaDevPQWalletProfile {
   if (!isRecord(value)) throw new Error("Backup profile is missing or invalid.");
   const parsed = value as StoredProfileV2 & Partial<MLDSA65KeyPair>;
   const currentKey = parseKey(parsed.currentKey) ?? parseKey(parsed);
@@ -255,7 +334,7 @@ function parseProfileObject(value: unknown, chainId = DEFAULT_CHAIN_ID): Minerva
   if (!verifyMLDSA65(signature, DEV_PQ_RESTORE_VALIDATION_MESSAGE, currentKey.publicKey)) {
     throw new Error("Backup ML-DSA key could not sign a validation message.");
   }
-  return normalizeProfile(parsed, currentKey, chainId);
+  return normalizeProfile(parsed, currentKey, chainId, verifyHashLadder);
 }
 
 function profileWithAddress(profile: MinervaDevPQWalletProfile, chainId = DEFAULT_CHAIN_ID): MinervaDevPQWalletProfile {
@@ -283,6 +362,9 @@ function previewFromProfile(profile: MinervaDevPQWalletProfile, updatedAt = new 
     lastRotationAt: normalized.lastRotationAt,
     lastRotationTransactionHash: normalized.lastRotationTransactionHash,
     updatedAt,
+    ...(normalized.keyType === "hash-ladder" && normalized.hashLadder
+      ? { keyType: "hash-ladder" as const, hashLadderAccountKey: normalized.hashLadder.accountKey }
+      : {}),
   };
 }
 
@@ -301,6 +383,7 @@ function backupPreviewFromProfile(
     currentPublicKeyCommitment: preview.currentPublicKeyCommitment,
     keyVersion: preview.keyVersion,
     lastRotationAt: preview.lastRotationAt,
+    keyType: profile.keyType ?? "mldsa65",
   };
 }
 
@@ -418,6 +501,43 @@ export async function generateMinervaDevPQKey(): Promise<MLDSA65KeyPair> {
   return generateMLDSA65KeyPair(await Crypto.getRandomBytesAsync(32));
 }
 
+export function isHashLadderProfile(
+  profile: MinervaDevPQWalletProfile | undefined,
+): profile is MinervaDevPQWalletProfile & { keyType: "hash-ladder"; hashLadder: MinervaHashLadderMaterial; accountAddress: Hex } {
+  return Boolean(profile && profile.keyType === "hash-ladder" && profile.hashLadder && profile.accountAddress);
+}
+
+/** A fresh 32-byte MHL-1 seed from the platform's secure random source. */
+export async function generateHashLadderSeed(): Promise<Hex> {
+  const bytes = await Crypto.getRandomBytesAsync(32);
+  return `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}` as Hex;
+}
+
+async function freshProfile(chainId: number, keyType: MinervaKeyType): Promise<MinervaDevPQWalletProfile> {
+  const generated = await generateMinervaDevPQKey();
+  const profile: MinervaDevPQWalletProfile = {
+    version: 2,
+    chainId,
+    currentKey: generated,
+    deploymentKey: generated,
+    deploymentPublicKey: generated.publicKey,
+    deploymentSalt: MINERVA_ZERO_HASH,
+    accountAddress: deriveMinervaPQAccountAddress(generated.publicKey, MINERVA_ZERO_HASH),
+    keyVersion: 1,
+  };
+  if (keyType !== "hash-ladder") return profile;
+  // The ML-DSA pair stays in the profile so older code paths keep their shape, but it never
+  // controls this account: the hash-ladder key does. Key generation takes a second or more.
+  const account = createHashLadderAccount(await generateHashLadderSeed());
+  return {
+    ...profile,
+    keyType: "hash-ladder",
+    hashLadder: { seed: account.seed, accountKey: account.accountKey, journal: {} },
+    accountAddress: account.address,
+    currentPublicKeyCommitment: keccak256(account.accountKey),
+  };
+}
+
 export async function getWalletPreview(chainId = DEFAULT_CHAIN_ID): Promise<MinervaWalletPreview | undefined> {
   const normalizedChainId = normalizeChainId(chainId);
   const record = await readEncryptedRecord(normalizedChainId);
@@ -473,6 +593,11 @@ export function getUnlockedWalletProfile(chainId = DEFAULT_CHAIN_ID): MinervaDev
   return profile ? { ...profile, chainId: normalizeChainId(chainId) } : undefined;
 }
 
+/** The unlocked profile of a given slot (hash-ladder operations pin their slot when they start). */
+export function getUnlockedWalletProfileForSlot(slot: string): MinervaDevPQWalletProfile | undefined {
+  return unlockedProfiles.get(slot);
+}
+
 /** The passcode of the unlocked session, so the app can add accounts without prompting again. */
 export function getUnlockedWalletPasscode(): string | undefined {
   return unlockedPasscodes.get(activeSlot);
@@ -493,19 +618,11 @@ export function requireUnlockedWalletProfile(chainId = DEFAULT_CHAIN_ID): Minerv
 export async function createEncryptedWalletProfile(
   passcode: string,
   chainId = DEFAULT_CHAIN_ID,
+  keyType: MinervaKeyType = "mldsa65",
 ): Promise<MinervaDevPQWalletProfile> {
+  assertPasscode(passcode);
   const normalizedChainId = normalizeChainId(chainId);
-  const generated = await generateMinervaDevPQKey();
-  const profile: MinervaDevPQWalletProfile = {
-    version: 2,
-    chainId: normalizedChainId,
-    currentKey: generated,
-    deploymentKey: generated,
-    deploymentPublicKey: generated.publicKey,
-    deploymentSalt: MINERVA_ZERO_HASH,
-    accountAddress: deriveMinervaPQAccountAddress(generated.publicKey, MINERVA_ZERO_HASH),
-    keyVersion: 1,
-  };
+  const profile = await freshProfile(normalizedChainId, keyType);
   await writeEncryptedProfile(profile, passcode, normalizedChainId);
   await getKeyVault().deleteItem(rawProfileKey(normalizedChainId)).catch(() => undefined);
   if (normalizedChainId === MINERVA_DEVNET_CHAIN_ID) {
@@ -522,7 +639,7 @@ export async function unlockWalletProfile(passcode: string, chainId = DEFAULT_CH
   const plaintext = await decryptStringWithPasscode(record.encryption, passcode, {
     aad: encryptedProfileAad(record.preview.chainId),
   });
-  const profile = profileWithAddress(parseProfileObject(JSON.parse(plaintext), normalizedChainId), normalizedChainId);
+  const profile = profileWithAddress(parseProfileObject(JSON.parse(plaintext), normalizedChainId, false), normalizedChainId);
   unlockedProfiles.set(activeSlot, profile);
   unlockedPasscodes.set(activeSlot, passcode);
   return profile;
@@ -539,19 +656,11 @@ function newSlotId(): string {
 export async function createWalletProfileInNewSlot(
   passcode: string,
   chainId = DEFAULT_CHAIN_ID,
+  keyType: MinervaKeyType = "mldsa65",
 ): Promise<{ slot: string; preview: MinervaWalletPreview }> {
+  assertPasscode(passcode);
   const normalizedChainId = normalizeChainId(chainId);
-  const generated = await generateMinervaDevPQKey();
-  const profile: MinervaDevPQWalletProfile = {
-    version: 2,
-    chainId: normalizedChainId,
-    currentKey: generated,
-    deploymentKey: generated,
-    deploymentPublicKey: generated.publicKey,
-    deploymentSalt: MINERVA_ZERO_HASH,
-    accountAddress: deriveMinervaPQAccountAddress(generated.publicKey, MINERVA_ZERO_HASH),
-    keyVersion: 1,
-  };
+  const profile = await freshProfile(normalizedChainId, keyType);
   const slot = newSlotId();
   const written = await writeEncryptedProfile(profile, passcode, normalizedChainId, slot);
   return { slot, preview: previewFromProfile(written) };
@@ -637,6 +746,8 @@ export async function rememberMinervaDevPQDeployment(
   const chainId = normalizeChainId(metadata.chainId ?? DEFAULT_CHAIN_ID);
   const profile = unlockedProfiles.get(activeSlot) ?? (await readRawProfile(chainId));
   if (!profile) throw new Error("No Minerva Wallet profile found for deployment metadata.");
+  // The ML-DSA deployment metadata would overwrite a hash-ladder account's address.
+  if (profile.keyType === "hash-ladder") return profile;
   const nextProfile: MinervaDevPQWalletProfile = {
     ...profile,
     chainId,
@@ -660,6 +771,7 @@ export async function rotateStoredMinervaDevPQKey(
 ): Promise<MinervaDevPQWalletProfile> {
   const chainId = normalizeChainId(metadata.chainId ?? DEFAULT_CHAIN_ID);
   const profile = requireUnlockedWalletProfile(chainId);
+  if (profile.keyType === "hash-ladder") throw new Error("A hash-based account rotates its MHL-1 key, not an ML-DSA key.");
   const nextProfile: MinervaDevPQWalletProfile = {
     ...profile,
     chainId,
@@ -673,6 +785,87 @@ export async function rotateStoredMinervaDevPQKey(
     lastRotationTransactionHash: metadata.lastRotationTransactionHash,
   };
   return updateStoredProfile(nextProfile);
+}
+
+// ------------------------------------------------------------ hash-ladder accounts
+
+/** Writes a new hash-ladder section into the unlocked profile of `slot` and persists it encrypted. */
+async function persistHashLadderMaterial(
+  slot: string,
+  update: (current: MinervaHashLadderMaterial) => MinervaHashLadderMaterial,
+  extra: Partial<MinervaDevPQWalletProfile> = {},
+): Promise<MinervaDevPQWalletProfile> {
+  const profile = unlockedProfiles.get(slot);
+  const passcode = unlockedPasscodes.get(slot);
+  if (!profile || !passcode || profile.keyType !== "hash-ladder" || !profile.hashLadder) {
+    throw new Error("Unlock the hash-based account before signing with it.");
+  }
+  const next: MinervaDevPQWalletProfile = { ...profile, ...extra, hashLadder: update(profile.hashLadder) };
+  return writeEncryptedProfile(next, passcode, profile.chainId ?? DEFAULT_CHAIN_ID, slot);
+}
+
+/**
+ * The journal of signed raw transactions of the hash-ladder account in `slot`. It lives in the
+ * encrypted profile: put() saves the profile before it returns, and the wallet core awaits put()
+ * before broadcasting, so a crash cannot lead to signing the same one-time leaf twice. The slot is
+ * fixed when the journal is made, so switching accounts mid-send cannot redirect the write.
+ */
+export function hashLadderJournalForSlot(slot = activeSlot): HashLadderJournal {
+  const key = (chainId: number, nonce: bigint) => `${chainId}:${nonce}`;
+  return {
+    get: (chainId, _account, nonce) => unlockedProfiles.get(slot)?.hashLadder?.journal[key(chainId, nonce)],
+    put: async (chainId, _account, nonce, raw) => {
+      await persistHashLadderMaterial(slot, (current) => {
+        const journal: Record<string, Hex> = { ...current.journal, [key(chainId, nonce)]: raw };
+        // Keep the journal short: entries far below the current nonce are mined.
+        for (const k of Object.keys(journal)) {
+          const [entryChain, entryNonce] = k.split(":");
+          if (entryChain === String(chainId) && BigInt(entryNonce!) + 64n < nonce) delete journal[k];
+        }
+        return { ...current, journal };
+      });
+    },
+  };
+}
+
+let hashLadderQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs hash-ladder signing operations one at a time. The wallet core reads the nonce, checks the
+ * journal and signs; two sends started together (a dapp request while a transfer is under way)
+ * could otherwise both see an empty journal and sign two transactions at the same nonce.
+ */
+export function withHashLadderLock<T>(operation: () => Promise<T>): Promise<T> {
+  const run = hashLadderQueue.then(operation, operation);
+  hashLadderQueue = run.catch(() => undefined);
+  return run;
+}
+
+/** Saves the seed of a rotation before it is signed (see MinervaHashLadderMaterial.pendingRotationSeed). */
+export async function rememberPendingHashLadderRotation(slot: string, seed: Hex): Promise<void> {
+  await persistHashLadderMaterial(slot, (current) => ({ ...current, pendingRotationSeed: seed }));
+}
+
+/**
+ * Installs the key a rotation produced. The journal is kept (the rotation itself is in it until
+ * mined), the key version moves on, and the old seed is dropped only now.
+ */
+export async function rotateStoredHashLadderKey(
+  slot: string,
+  rotated: { seed: Hex; accountKey: Hex; transactionHash?: Hex },
+): Promise<MinervaDevPQWalletProfile> {
+  const profile = unlockedProfiles.get(slot);
+  if (!profile) throw new Error("Unlock the hash-based account before rotating its key.");
+  return persistHashLadderMaterial(
+    slot,
+    (current) => ({ seed: rotated.seed, accountKey: rotated.accountKey, journal: current.journal }),
+    {
+      currentPublicKeyCommitment: keccak256(rotated.accountKey),
+      keyVersion: profile.keyVersion + 1,
+      lastRotationAt: new Date().toISOString(),
+      lastRotationTransactionHash: rotated.transactionHash,
+    },
+  );
 }
 
 export async function exportMinervaDevPQBackup(chainId = DEFAULT_CHAIN_ID): Promise<string> {
@@ -791,6 +984,24 @@ export async function rehearseMinervaDevPQRecovery(
   const checkedAt = new Date().toISOString();
   const base = { backupFormat, keyVersion: restored.keyVersion, accountAddress: restored.accountAddress, checkedAt };
 
+  if (live.keyType === "hash-ladder") {
+    // parseBackupPayload already recomputed the account key from the kit's seed.
+    if (restored.keyType !== "hash-ladder" || !restored.hashLadder || !live.hashLadder) {
+      return { ...base, ok: false, detail: "The Recovery Kit does not carry this account's hash-based key. Export a fresh kit." };
+    }
+    if (restored.hashLadder.accountKey.toLowerCase() !== live.hashLadder.accountKey.toLowerCase()) {
+      return { ...base, ok: false, detail: "The Recovery Kit holds a different hash-based key than the one in use. Export a fresh kit." };
+    }
+    if (restored.accountAddress?.toLowerCase() !== live.accountAddress?.toLowerCase()) {
+      return { ...base, ok: false, detail: "The Recovery Kit is for a different account address." };
+    }
+    await markRehearsed(chainId);
+    return {
+      ...base,
+      ok: true,
+      detail: `The kit decrypts and its seed reproduces hash-based key v${restored.keyVersion} for ${restored.accountAddress ?? "this account"} (format ${backupFormat}).`,
+    };
+  }
   if (restored.currentKey.publicKey.toLowerCase() !== live.currentKey.publicKey.toLowerCase()) {
     return { ...base, ok: false, detail: "The Recovery Kit holds a different control key than the one in use. Export a fresh kit." };
   }

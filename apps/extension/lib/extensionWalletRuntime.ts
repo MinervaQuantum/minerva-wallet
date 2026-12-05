@@ -19,6 +19,21 @@ import {
   signMinervaPQAccountAuthorization,
 } from "@minerva/evm";
 import {
+  HashLadderPendingError,
+  MHL1_CAPACITY,
+  defaultMinervaRpcUrl,
+  findRotatedHashLadderKey,
+  hashLadderMaxFeeWei,
+  isHashLadderActive,
+  randomHashLadderSeed,
+  readHashLadderStatus,
+  rotateHashLadderKey,
+  sendHashLadderCall,
+  waitHashLadderReceipt,
+  type HashLadderJournal,
+} from "@minerva/evm";
+import {
+  reloadExtensionWalletProfile,
   rememberExtensionAccount,
   readExtensionPQAccount,
   recordExtensionActivity,
@@ -36,6 +51,9 @@ function activityStatus(status: string | undefined): "pending" | "success" | "fa
 
 export interface ExtensionWalletSnapshot {
   address: Hex;
+  keyType: "mldsa65" | "hash-ladder";
+  /** Hash-ladder accounts: signatures the current key can still make (of 65,536). */
+  signaturesLeft?: number;
   chainId: number;
   chainName: string;
   balanceWei: bigint;
@@ -51,13 +69,23 @@ export async function readExtensionWalletSnapshot(
   profile: ExtensionPQWalletProfile,
   passcode: string,
 ): Promise<{ profile: ExtensionPQWalletProfile; snapshot: ExtensionWalletSnapshot }> {
+  if (isHashLadder(profile) && profile.hashLadder.pendingRotationSeed) {
+    const current = profile;
+    profile = await withHashLadderLock(() => freshHashLadderProfile(current, passcode));
+  }
   const pqAccount = await readExtensionPQAccount(profile);
   const savedProfile = await rememberExtensionAccount(profile, pqAccount, passcode);
   const accountSnapshot = await readAccountSnapshot(pqAccount.accountAddress, { chainId: pqAccount.chainId });
+  let signaturesLeft: number | undefined;
+  if (savedProfile.keyType === "hash-ladder" && savedProfile.hashLadder) {
+    signaturesLeft = (await readHashLadderStatus(hashLadderRpc(savedProfile), pqAccount.accountAddress, savedProfile.hashLadder.accountKey)).signaturesLeft;
+  }
   return {
     profile: savedProfile,
     snapshot: {
       address: pqAccount.accountAddress,
+      keyType: savedProfile.keyType ?? "mldsa65",
+      signaturesLeft,
       chainId: pqAccount.chainId,
       chainName: accountSnapshot.chainName,
       balanceWei: accountSnapshot.balanceWei,
@@ -71,12 +99,111 @@ export async function readExtensionWalletSnapshot(
   };
 }
 
+function hashLadderRpc(profile: ExtensionPQWalletProfile) {
+  return { chainId: profile.chainId, rpcUrl: defaultMinervaRpcUrl(profile.chainId) };
+}
+
+/**
+ * The journal of signed raw transactions lives in the encrypted profile. put() saves the
+ * profile before the transaction is broadcast, so a crash cannot lead to signing the same
+ * one-time leaf twice.
+ */
+function profileJournal(profile: ExtensionPQWalletProfile, passcode: string): HashLadderJournal {
+  const material = profile.hashLadder!;
+  const key = (chainId: number, nonce: bigint) => `${chainId}:${nonce}`;
+  return {
+    get: (chainId, _account, nonce) => material.journal[key(chainId, nonce)],
+    put: async (chainId, _account, nonce, raw) => {
+      material.journal[key(chainId, nonce)] = raw;
+      // Keep the journal short: entries far below the current nonce are mined.
+      const keys = Object.keys(material.journal).filter((k) => k.startsWith(`${chainId}:`));
+      for (const k of keys) if (BigInt(k.split(":")[1]) + 64n < nonce) delete material.journal[k];
+      await saveExtensionWalletProfile(profile, passcode);
+    },
+  };
+}
+
+type HashLadderProfile = ExtensionPQWalletProfile & {
+  hashLadder: NonNullable<ExtensionPQWalletProfile["hashLadder"]>;
+  accountAddress: Hex;
+};
+
+let localHashLadderQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs a hash-ladder signing operation alone. The popup and the background worker both sign;
+ * without one lock across them, a transfer and a dapp request could read the same nonce and
+ * sign two different transactions on one one-time leaf. Web Locks are shared by every context
+ * of the extension's origin; the promise chain is a fallback for contexts without them.
+ */
+function withHashLadderLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = (globalThis.navigator as Navigator | undefined)?.locks;
+  if (locks?.request) return locks.request("minerva-hash-ladder-signing", { mode: "exclusive" }, fn) as Promise<T>;
+  const run = localHashLadderQueue.then(fn, fn);
+  localHashLadderQueue = run.catch(() => undefined);
+  return run;
+}
+
+/**
+ * Inside the lock: the latest stored profile (another context may have signed since this copy
+ * was unlocked), with a rotation whose new key was not installed yet adopted from the chain.
+ */
+async function freshHashLadderProfile(profile: HashLadderProfile, passcode: string): Promise<HashLadderProfile> {
+  const stored = await reloadExtensionWalletProfile(profile, passcode);
+  if (!isHashLadder(stored)) throw new Error("This account is no longer a hash-based account in the wallet.");
+  const pendingSeed = stored.hashLadder.pendingRotationSeed;
+  if (!pendingSeed) return stored;
+  const config = hashLadderRpc(stored);
+  if ((await readHashLadderStatus(config, stored.accountAddress, stored.hashLadder.accountKey)).isControlKey) return stored;
+  const prefix = `${stored.chainId}:`;
+  const nonces = Object.keys(stored.hashLadder.journal)
+    .filter((k) => k.startsWith(prefix))
+    .map((k) => BigInt(k.slice(prefix.length)));
+  const adopted = await findRotatedHashLadderKey(config, stored.accountAddress, pendingSeed, nonces);
+  if (!adopted) return stored;
+  const next: HashLadderProfile = {
+    ...stored,
+    hashLadder: { seed: adopted.seed, accountKey: adopted.accountKey, journal: stored.hashLadder.journal },
+    currentPublicKeyCommitment: keccak256(adopted.accountKey),
+    keyVersion: stored.keyVersion + 1,
+    lastRotationAt: new Date().toISOString(),
+  };
+  await saveExtensionWalletProfile(next, passcode);
+  return next;
+}
+
+/** Signing checks that keep a refused transaction from sitting in the journal and blocking its nonce. */
+async function assertHashLadderCanSign(profile: HashLadderProfile, valueWei: bigint) {
+  const config = hashLadderRpc(profile);
+  const { active } = await isHashLadderActive(config);
+  if (!active) throw new Error("This network does not accept hash-based accounts yet. Nothing was signed.");
+  const [balanceHex, maxFee] = await Promise.all([
+    fetch(config.rpcUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBalance", params: [profile.accountAddress, "latest"] }),
+    })
+      .then((r) => r.json() as Promise<{ result?: Hex }>)
+      .then((r) => BigInt(r.result ?? "0x0")),
+    hashLadderMaxFeeWei(config),
+  ]);
+  if (balanceHex < valueWei + maxFee) {
+    throw new Error("Balance does not cover the amount plus the network fee a hash-based account sets up front. Nothing was signed.");
+  }
+}
+
+function isHashLadder(profile: ExtensionPQWalletProfile): profile is ExtensionPQWalletProfile & { hashLadder: NonNullable<ExtensionPQWalletProfile["hashLadder"]>; accountAddress: Hex } {
+  return profile.keyType === "hash-ladder" && Boolean(profile.hashLadder) && Boolean(profile.accountAddress);
+}
+
 export async function requestExtensionFaucet(profile: ExtensionPQWalletProfile, passcode: string) {
   const pqAccount = await readExtensionPQAccount(profile);
+  // A hash-ladder account is only funded: the faucet deploys ML-DSA accounts, and this one
+  // deploys itself at its first key rotation.
   const receipt = await requestMinervaDevnetFaucet(
     pqAccount.accountAddress,
     { chainId: pqAccount.chainId },
-    { publicKey: profile.deploymentPublicKey, salt: pqAccount.salt, deployAccount: true },
+    isHashLadder(profile) ? undefined : { publicKey: profile.deploymentPublicKey, salt: pqAccount.salt, deployAccount: true },
   );
   await rememberExtensionAccount(profile, pqAccount, passcode);
   await recordExtensionActivity({
@@ -91,6 +218,9 @@ export async function requestExtensionFaucet(profile: ExtensionPQWalletProfile, 
 }
 
 export async function deployExtensionAccount(profile: ExtensionPQWalletProfile, passcode: string) {
+  if (isHashLadder(profile)) {
+    throw new Error("A hash-based account deploys itself the first time its key is rotated; nothing to do now.");
+  }
   // Networks with a faucet deploy through it (devnet, testnet); elsewhere the account pays for
   // its own deployment with a direct call to the factory.
   const hasFaucet = Boolean(getChainDefinition(profile.chainId)?.faucetUrl);
@@ -155,6 +285,33 @@ export async function sendExtensionDappTransaction(
 ) {
   const target = getAddress(args.target) as Hex;
   const valueWei = BigInt(args.valueWei);
+  if (isHashLadder(profile)) {
+    const config = hashLadderRpc(profile);
+    let sent;
+    try {
+      sent = await withHashLadderLock(async () => {
+        const fresh = await freshHashLadderProfile(profile, passcode);
+        await assertHashLadderCanSign(fresh, valueWei);
+        return sendHashLadderCall(
+          { key: fresh.hashLadder, address: fresh.accountAddress, to: target, valueWei, data: args.data },
+          config,
+          profileJournal(fresh, passcode),
+        );
+      });
+    } catch (error) {
+      if (error instanceof HashLadderPendingError) throw new Error(error.message);
+      throw error;
+    }
+    await recordExtensionActivity({
+      type: "send",
+      title: args.activity?.title ?? (valueWei > 0n ? `Sent ${formatBalanceWei(valueWei)} MRV` : "Submitted dapp transaction"),
+      detail: args.activity?.detail ?? `To ${target.slice(0, 6)}...${target.slice(-4)}`,
+      hash: sent.transactionHash,
+      status: "pending",
+      account: profile.accountAddress,
+    });
+    return { transactionHash: sent.transactionHash, status: "pending" as const, accountAddress: profile.accountAddress, target, valueWei: valueWei.toString() };
+  }
   const pqAccount = await readExtensionPQAccount(profile);
   let receipt;
   if (!pqAccount.deployed) {
@@ -211,6 +368,7 @@ export async function sendExtensionDappTransaction(
 }
 
 export async function rotateExtensionPQKey(profile: ExtensionPQWalletProfile, passcode: string) {
+  if (isHashLadder(profile)) return rotateExtensionHashLadderKey(profile, passcode);
   let pqAccount = await readExtensionPQAccount(profile);
   if (!pqAccount.deployed) {
     // Rotation lives in the account contract, so a counterfactual account is deployed first.
@@ -290,3 +448,48 @@ export async function sendExtensionDeviceCall(
   return receipt;
 }
 
+/**
+ * Hash-ladder rotation, crash-safe: the new seed is saved (encrypted) before the rotation is
+ * signed, and the new key replaces the old one only once the rotation is mined. If the popup
+ * closes in between, the next send, rotation or refresh adopts the new key from the chain
+ * (freshHashLadderProfile), so the account never ends up controlled by a key the wallet lost.
+ */
+async function rotateExtensionHashLadderKey(profile: HashLadderProfile, passcode: string) {
+  const config = hashLadderRpc(profile);
+  return withHashLadderLock(async () => {
+    let fresh = await freshHashLadderProfile(profile, passcode);
+    await assertHashLadderCanSign(fresh, 0n);
+    const newSeed = randomHashLadderSeed();
+    fresh = { ...fresh, hashLadder: { ...fresh.hashLadder, pendingRotationSeed: newSeed } };
+    await saveExtensionWalletProfile(fresh, passcode);
+    const rotated = await rotateHashLadderKey(
+      { key: fresh.hashLadder, address: fresh.accountAddress, newSeed },
+      config,
+      profileJournal(fresh, passcode),
+    );
+    await recordExtensionActivity({
+      type: "security",
+      title: "Hash-based key rotation sent",
+      detail: `New key v${fresh.keyVersion + 1}, ${MHL1_CAPACITY.toLocaleString("en-US")} signatures`,
+      hash: rotated.transactionHash,
+      status: "pending",
+      account: fresh.accountAddress,
+    });
+    const receipt = await waitHashLadderReceipt(config, rotated.transactionHash, 90_000);
+    if (!receipt) {
+      // Still pending: the old key stays installed; the next operation adopts the new one.
+      return { receipt: { transactionHash: rotated.transactionHash, status: "pending" }, profile: fresh };
+    }
+    if (receipt.status !== "0x1") throw new Error("The rotation transaction reverted. The current hash-based key stays in control.");
+    const nextProfile: ExtensionPQWalletProfile = {
+      ...fresh,
+      hashLadder: { seed: rotated.seed, accountKey: rotated.accountKey, journal: fresh.hashLadder.journal },
+      currentPublicKeyCommitment: keccak256(rotated.accountKey),
+      keyVersion: fresh.keyVersion + 1,
+      lastRotationAt: new Date().toISOString(),
+      lastRotationTransactionHash: rotated.transactionHash,
+    };
+    await saveExtensionWalletProfile(nextProfile, passcode);
+    return { receipt: { transactionHash: rotated.transactionHash, status: "success" }, profile: nextProfile };
+  });
+}

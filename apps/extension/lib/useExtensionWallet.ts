@@ -20,7 +20,9 @@ import {
   type ExtensionAccountSummary,
   type ExtensionActivityItem,
   type ExtensionPQWalletProfile,
+  type ExtensionKeyType,
 } from "./extensionWalletVault";
+import { defaultMinervaRpcUrl, isHashLadderActive } from "@minerva/evm";
 import {
   readExtensionWalletSnapshot,
   requestExtensionFaucet,
@@ -77,6 +79,8 @@ export interface ExtensionWalletState {
   autoLockMinutes: number;
   /** The active network; every balance, activity read and signature follows it. */
   chainId: number;
+  /** Whether the active network admits hash-based (MHL-1) accounts, and its fork block if scheduled. */
+  hashLadder: { active: boolean; forkBlock?: bigint };
   networks: SelectableNetwork[];
   switchNetwork: (chainId: number) => Promise<void>;
   createWallet: (passcode: string) => Promise<void>;
@@ -95,7 +99,7 @@ export interface ExtensionWalletState {
   clearError: () => void;
   // Accounts
   switchAccount: (id: string) => Promise<void>;
-  addAccount: (label?: string) => Promise<void>;
+  addAccount: (label?: string, keyType?: ExtensionKeyType) => Promise<void>;
   importAccount: (encoded: string, kitPasscode: string, label?: string) => Promise<void>;
   renameAccount: (id: string, label: string) => Promise<void>;
   setAccountHidden: (id: string, hidden: boolean) => Promise<void>;
@@ -131,6 +135,17 @@ export function useExtensionWallet(): ExtensionWalletState {
   const [tokens, setTokens] = useState<TrackedTokenBalance[]>([]);
   const [autoLockMinutes, setAutoLockState] = useState(15);
   const [chainId, setChainId] = useState<number>(BUILD_CHAIN_ID);
+  const [hashLadder, setHashLadder] = useState<{ active: boolean; forkBlock?: bigint }>({ active: false });
+
+  useEffect(() => {
+    let cancelled = false;
+    void isHashLadderActive({ chainId, rpcUrl: defaultMinervaRpcUrl(chainId) }).then((r) => {
+      if (!cancelled) setHashLadder(r);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [chainId]);
 
   const profileRef = useRef<ExtensionPQWalletProfile | null>(null);
   const passcodeRef = useRef<string | null>(null);
@@ -467,12 +482,15 @@ export function useExtensionWallet(): ExtensionWalletState {
   );
 
   const addAccount = useCallback(
-    (label?: string) =>
+    (label?: string, keyType: ExtensionKeyType = "mldsa65") =>
       mutateAccounts(async (passcode) => {
-        const { profile, account } = await addExtensionAccount(passcode, label);
+        if (keyType === "hash-ladder" && !hashLadder.active) {
+          throw new Error("This network does not accept hash-based accounts yet.");
+        }
+        const { profile, account } = await addExtensionAccount(passcode, label, keyType);
         return { profile, id: account.id };
       }),
-    [mutateAccounts],
+    [mutateAccounts, hashLadder.active],
   );
 
   const importAccount = useCallback(
@@ -589,6 +607,7 @@ export function useExtensionWallet(): ExtensionWalletState {
 
   return {
     status,
+    hashLadder,
     busy,
     error,
     snapshot,

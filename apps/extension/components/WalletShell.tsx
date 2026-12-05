@@ -433,6 +433,7 @@ export function WalletShell() {
   const [asset, setAsset] = useState<string>(NATIVE_ASSET);
   const [kitText, setKitText] = useState<string | null>(null);
   const [newLabel, setNewLabel] = useState("");
+  const [newKeyType, setNewKeyType] = useState<"mldsa65" | "hash-ladder">("mldsa65");
   const [importKit, setImportKit] = useState("");
   const [importPasscode, setImportPasscode] = useState("");
   const [tokenAddress, setTokenAddress] = useState("");
@@ -490,6 +491,7 @@ export function WalletShell() {
   }
 
   const snap = w.snapshot;
+  const isHashLadder = snap?.keyType === "hash-ladder";
   const active = w.activeAccount;
 
   const nav: { view: View; label: string; Icon: typeof ArrowUpRight }[] = [
@@ -820,21 +822,64 @@ export function WalletShell() {
               onChange={(e) => setNewLabel(e.target.value)}
             />
           </Field>
+          <div className="text-xs font-mono uppercase tracking-[0.18em] text-mv-mist pt-1">Key type</div>
+          <div className="grid grid-cols-1 gap-2" role="radiogroup" aria-label="Key type">
+            {(
+              [
+                {
+                  id: "mldsa65",
+                  title: "ML-DSA-65 (standard)",
+                  detail: "Lattice-based. Signs transactions and messages, supports device keys. The default.",
+                  enabled: true,
+                },
+                {
+                  id: "hash-ladder",
+                  title: "Hash-based (MHL-1)",
+                  detail: w.hashLadder.active
+                    ? "Security rests on keccak256 alone. Signs transactions only, 65,536 per key, then you rotate. One device per key."
+                    : w.hashLadder.forkBlock !== undefined
+                      ? `Available on this network from block ${w.hashLadder.forkBlock.toLocaleString("en-US")}.`
+                      : "Not available on this network yet: it needs the hash-ladder network upgrade.",
+                  enabled: w.hashLadder.active,
+                },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={newKeyType === option.id}
+                disabled={!option.enabled || w.busy}
+                onClick={() => setNewKeyType(option.id)}
+                className={`text-left rounded-md border px-3 py-2 transition ${
+                  newKeyType === option.id ? "border-mv-spark bg-mv-panel" : "border-mv-line"
+                } ${option.enabled ? "" : "opacity-50 cursor-not-allowed"}`}
+              >
+                <div className="text-sm text-mv-bone">{option.title}</div>
+                <div className="text-xs text-mv-mist mt-0.5">{option.detail}</div>
+              </button>
+            ))}
+          </div>
           <Button
             size="block"
-            disabled={w.busy}
+            disabled={w.busy || (newKeyType === "hash-ladder" && !w.hashLadder.active)}
             onClick={async () => {
-              await w.addAccount(newLabel || undefined);
+              await w.addAccount(newLabel || undefined, newKeyType);
               setNewLabel("");
+              setNewKeyType("mldsa65");
               setView("home");
             }}
           >
-            {w.busy ? "Generating ML-DSA key…" : "Create account"}
+            {w.busy ? (newKeyType === "hash-ladder" ? "Generating hash-based key…" : "Generating ML-DSA key…") : "Create account"}
           </Button>
           <WarningCard
             severity="info"
-            title="A fresh post-quantum key"
-            detail="A new ML-DSA-65 key pair and Minerva Account address are generated and encrypted with your wallet passcode. The account becomes active right away."
+            title={newKeyType === "hash-ladder" ? "A fresh hash-based key" : "A fresh post-quantum key"}
+            detail={
+              newKeyType === "hash-ladder"
+                ? "A new MHL-1 key and Minerva Account address are generated and encrypted with your wallet passcode. Key generation takes a second or two. A pending transaction from this account cannot be replaced or cancelled: wait for it to confirm."
+                : "A new ML-DSA-65 key pair and Minerva Account address are generated and encrypted with your wallet passcode. The account becomes active right away."
+            }
           />
         </div>
       ) : null}
@@ -961,6 +1006,14 @@ export function WalletShell() {
           <ViewTitle title="Security" onBack={() => setView("home")} />
           <Card>
             <Row label="Security mode" value={snap?.readinessLabel ?? "PQ Native"} />
+            <Row label="Key type" value={isHashLadder ? "Hash-based (MHL-1)" : "ML-DSA-65"} />
+            {isHashLadder ? (
+              <Row
+                label="Signatures left"
+                detail="On this key. Rotate before it runs out."
+                value={snap?.signaturesLeft !== undefined ? `${snap.signaturesLeft.toLocaleString("en-US")} of 65,536` : "—"}
+              />
+            ) : null}
             <Row label="Chain ID" value={String(snap?.chainId ?? active?.chainId ?? "—")} />
             <Row label="Network" value={snap?.chainName ?? "Minerva Network"} />
             <Row label="Deployment" value={snap?.deploymentLabel ?? "Undeployed"} />
@@ -988,7 +1041,11 @@ export function WalletShell() {
           <WarningCard
             severity="info"
             title="Post-quantum native"
-            detail="Every signing path uses ML-DSA-65. No legacy ECDSA fallback is active on this account."
+            detail={
+              isHashLadder
+                ? "Transactions are signed with a hash-based MHL-1 key, verified by consensus. This account does not sign messages, and a pending transaction cannot be replaced. No ECDSA fallback exists."
+                : "Every signing path uses ML-DSA-65. No legacy ECDSA fallback is active on this account."
+            }
           />
         </div>
       ) : null}
@@ -1043,12 +1100,16 @@ export function WalletShell() {
             </div>
           ) : null}
           <Button size="block" variant="secondary" disabled={w.busy} onClick={() => w.rotate()}>
-            {w.busy ? "Rotating…" : "Rotate PQ key"}
+            {w.busy ? "Rotating…" : isHashLadder ? "Rotate hash-based key" : "Rotate PQ key"}
           </Button>
           <WarningCard
             severity="warning"
             title="Rotation keeps your address"
-            detail="Only the ML-DSA key behind the account changes. The 0x address stays the same."
+            detail={
+              isHashLadder
+                ? "A fresh hash-based key with 65,536 signatures replaces the current one; the 0x address stays the same. The first rotation also deploys the account. Export a new Recovery Kit afterwards: the old kit no longer controls the account."
+                : "Only the ML-DSA key behind the account changes. The 0x address stays the same."
+            }
           />
           <Button
             size="block"

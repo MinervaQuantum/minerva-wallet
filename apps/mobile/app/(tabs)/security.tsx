@@ -29,12 +29,16 @@ export default function SecurityCenter() {
   const snapshot = useAccountSnapshot();
   const account = snapshot.account;
   const score = readinessScore(account.security);
+  const hashLadder = snapshot.keyType === "hash-ladder";
+  const keyName = hashLadder ? "hash-based" : "ML-DSA";
   const keyRotationDetail = snapshot.isMinervaDevnet
     ? snapshot.pqRotateStatus === "requesting"
-      ? "Rotating ML-DSA key"
+      ? `Rotating ${keyName} key`
       : snapshot.walletStatus === "unlocked"
-        ? `ML-DSA key v${snapshot.pqProfile?.keyVersion ?? snapshot.walletPreview?.keyVersion ?? 1}`
-        : "Unlock to manage ML-DSA key"
+        ? `${hashLadder ? "Hash-based" : "ML-DSA"} key v${snapshot.pqProfile?.keyVersion ?? snapshot.walletPreview?.keyVersion ?? 1}${
+            hashLadder && snapshot.hashLadderStatus ? ` · ${snapshot.hashLadderStatus.signaturesLeft.toLocaleString("en-US")} signatures left` : ""
+          }`
+        : `Unlock to manage ${keyName} key`
     : "Unavailable";
 
   return (
@@ -85,7 +89,7 @@ export default function SecurityCenter() {
             Icon={ShieldCheck}
             iconColor="green"
             label="Validation Mode"
-            detail={snapshot.isMinervaDevnet ? "ML-DSA PQ signature" : "Hybrid signature"}
+            detail={snapshot.isMinervaDevnet ? (hashLadder ? "Hash-based (MHL-1) signature" : "ML-DSA PQ signature") : "Hybrid signature"}
             onPress={() => router.push("/pq-details")}
           />
           <SettingsRow
@@ -109,13 +113,15 @@ export default function SecurityCenter() {
             detail={keyRotationDetail}
             onPress={() => router.push("/recovery")}
           />
-          <SettingsRow
-            Icon={Smartphone}
-            iconColor="green"
-            label="Device Keys"
-            detail="Scoped ML-DSA keys for other devices"
-            onPress={() => router.push("/devices")}
-          />
+          {hashLadder ? null : (
+            <SettingsRow
+              Icon={Smartphone}
+              iconColor="green"
+              label="Device Keys"
+              detail="Scoped ML-DSA keys for other devices"
+              onPress={() => router.push("/devices")}
+            />
+          )}
           <SettingsRow
             Icon={AppWindow}
             iconColor="gray"

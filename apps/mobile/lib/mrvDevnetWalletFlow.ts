@@ -27,6 +27,8 @@ import {
 } from "@minerva/evm";
 
 export interface MinervaDevnetWalletFlowProfile {
+  /** "hash-ladder" profiles are refused here: they sign through lib/hashLadder.ts. */
+  keyType?: "mldsa65" | "hash-ladder";
   currentKey: MLDSA65KeyPair;
   deploymentKey?: MLDSA65KeyPair;
   deploymentPublicKey: Hex;
@@ -121,7 +123,18 @@ export function minervaDevnetPQDeploymentRequest(profile: MinervaDevnetWalletFlo
  * also what the counterfactual CREATE2 binding needs.
  */
 export function minervaDevnetPQNativeGasKey(profile: MinervaDevnetWalletFlowProfile): MLDSA65KeyPair {
+  assertMLDSAProfile(profile);
   return profile.currentKey;
+}
+
+/**
+ * A hash-ladder profile still carries an ML-DSA pair, but that pair controls a different address
+ * and must never sign for the account. Every ML-DSA signing helper refuses such a profile.
+ */
+function assertMLDSAProfile(profile: MinervaDevnetWalletFlowProfile) {
+  if (profile.keyType === "hash-ladder") {
+    throw new Error("This account uses a hash-based key; it cannot sign with an ML-DSA key.");
+  }
 }
 
 export function displayStateFromMinervaDevnetSnapshot(
@@ -189,6 +202,7 @@ export async function sendMinervaDevnetWalletPQTransfer(
     gas?: string | bigint;
   } = {},
 ): Promise<MinervaDevnetPQTransferFlowResult> {
+  assertMLDSAProfile(profile);
   const runtime = devnetConfig(config);
   const target = args.target ?? "0x000000000000000000000000000000000000dEaD";
   const valueWei = args.valueWei ?? "1000000000000000";

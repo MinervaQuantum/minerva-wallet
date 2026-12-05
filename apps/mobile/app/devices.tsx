@@ -18,6 +18,7 @@ import {
   revokeDeviceKeyFromWallet,
   type DeviceKeyView,
 } from "@/lib/deviceKeys";
+import { HASH_LADDER_DEVICE_KEYS_REFUSAL } from "@/lib/hashLadder";
 
 function shortHex(value?: string) {
   if (!value) return "—";
@@ -73,7 +74,8 @@ export default function Devices() {
 
   const unlocked = snapshot.walletStatus === "unlocked";
   const deployed = Boolean(snapshot.pqAccount?.deployed);
-  const canEnrol = unlocked && deployed && Boolean(accountAddress) && busy === "idle";
+  const hashLadder = snapshot.keyType === "hash-ladder";
+  const canEnrol = unlocked && deployed && !hashLadder && Boolean(accountAddress) && busy === "idle";
 
   const enrol = async () => {
     if (!accountAddress) return;
@@ -125,6 +127,15 @@ export default function Devices() {
     await forgetDeviceKey(view.id);
     reload();
   };
+
+  if (hashLadder) {
+    return (
+      <PageContainer>
+        <PageHeader title="Device keys" showBack centerTitle />
+        <WarningCard severity="review" title="Not available for this account" detail={HASH_LADDER_DEVICE_KEYS_REFUSAL} />
+      </PageContainer>
+    );
+  }
 
   return (
     <PageContainer>

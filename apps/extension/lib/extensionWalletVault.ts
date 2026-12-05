@@ -16,7 +16,11 @@ import {
   type MLDSA65KeyPair,
   type MinervaDevPQAccount,
   readMinervaTransactionStatus,
+  createHashLadderAccount,
+  readHashLadderStatus,
+  defaultMinervaRpcUrl,
 } from "@minerva/evm";
+import { mhl1AccountKey, mhl1KeyStartNonce } from "@minervaquantum/pq-native-tx";
 
 /** Legacy single-profile record. Migrated into the account registry on first load. */
 export const EXTENSION_WALLET_STORAGE_KEY = "minerva.extension.pq-wallet.encrypted.v1";
@@ -31,9 +35,29 @@ const EXTENSION_PROVIDER_DIAGNOSTICS_KEY = "minerva:provider-diagnostics.v1";
 const EXTENSION_BACKUP_FORMAT = "minerva.extension.pq-wallet-backup.encrypted.v1";
 const RESTORE_VALIDATION_MESSAGE = "0x71756269746f722d657874656e73696f6e2d726573746f72652d636865636b" as const;
 
+/** Account key type. "hash-ladder" accounts are controlled by an MHL-1 key (algorithm 2). */
+export type ExtensionKeyType = "mldsa65" | "hash-ladder";
+
+/**
+ * Secret material of a hash-ladder account. `journal` maps "chainId:nonce" to the raw
+ * transaction signed at that nonce, so a pending nonce is never signed twice (see
+ * wallet/packages/evm/src/hashLadder.ts). It lives inside the encrypted profile.
+ */
+export interface ExtensionHashLadderMaterial {
+  seed: Hex;
+  accountKey: Hex;
+  journal: Record<string, Hex>;
+  /** Seed of a rotation that was signed but whose new key is not installed yet. */
+  pendingRotationSeed?: Hex;
+}
+
 export interface ExtensionPQWalletProfile {
   version: 1;
   chainId: number;
+  /** Absent on profiles written before hash-ladder accounts: ML-DSA-65. */
+  keyType?: ExtensionKeyType;
+  /** Present for keyType "hash-ladder". The ML-DSA keys of such a profile are never a control key. */
+  hashLadder?: ExtensionHashLadderMaterial;
   currentKey: MLDSA65KeyPair;
   deploymentKey: MLDSA65KeyPair;
   deploymentPublicKey: Hex;
@@ -47,6 +71,7 @@ export interface ExtensionPQWalletProfile {
 
 export interface ExtensionPQWalletPreview {
   chainId: number;
+  keyType?: ExtensionKeyType;
   accountAddress?: Hex;
   deploymentPublicKey: Hex;
   deploymentSalt: Hex;
@@ -92,6 +117,7 @@ export interface ExtensionAccountSummary {
   address?: Hex;
   deploymentPublicKey: Hex;
   keyVersion: number;
+  keyType: ExtensionKeyType;
   active: boolean;
 }
 
@@ -138,6 +164,7 @@ function backupAad(chainId: number) {
 function previewFromProfile(profile: ExtensionPQWalletProfile): ExtensionPQWalletPreview {
   return {
     chainId: profile.chainId,
+    keyType: profile.keyType ?? "mldsa65",
     accountAddress: profile.accountAddress,
     deploymentPublicKey: profile.deploymentPublicKey,
     deploymentSalt: profile.deploymentSalt,
@@ -168,7 +195,7 @@ async function encryptedRecordFromProfile(
   };
 }
 
-function normalizeProfile(value: unknown): ExtensionPQWalletProfile {
+function normalizeProfile(value: unknown, options: { verifyHashLadder?: boolean } = {}): ExtensionPQWalletProfile {
   const profile = value as Partial<ExtensionPQWalletProfile>;
   if (!profile.currentKey?.privateKey || !profile.currentKey.publicKey) {
     throw new Error("Recovery Kit is missing the active ML-DSA key.");
@@ -193,14 +220,46 @@ function normalizeProfile(value: unknown): ExtensionPQWalletProfile {
     keyVersion: profile.keyVersion && profile.keyVersion > 0 ? profile.keyVersion : 1,
     lastRotationAt: profile.lastRotationAt,
     lastRotationTransactionHash: profile.lastRotationTransactionHash,
+    ...normalizeHashLadder(profile, options.verifyHashLadder ?? false),
   };
 }
 
-async function decryptRecord(record: ExtensionEncryptedWalletRecord, passcode: string): Promise<ExtensionPQWalletProfile> {
+/** Keeps the hash-ladder section through unlock and restore, after checking the seed matches the key. */
+/**
+ * `verify` regenerates the key from the seed (about a second): done for Recovery Kits read from
+ * outside, not for the wallet's own AES-GCM-authenticated records on every unlock and save.
+ */
+function normalizeHashLadder(
+  profile: Partial<ExtensionPQWalletProfile>,
+  verify: boolean,
+): Pick<ExtensionPQWalletProfile, "keyType" | "hashLadder"> {
+  if (profile.keyType !== "hash-ladder") return { keyType: "mldsa65" };
+  const material = profile.hashLadder;
+  if (!material?.seed || !material.accountKey) throw new Error("Recovery Kit is missing the hash-based key.");
+  if (verify) {
+    const expected = mhl1AccountKey(material.seed, mhl1KeyStartNonce(material.accountKey));
+    if (expected.toLowerCase() !== material.accountKey.toLowerCase()) throw new Error("Hash-based key verification failed.");
+  }
+  return {
+    keyType: "hash-ladder",
+    hashLadder: {
+      seed: material.seed,
+      accountKey: material.accountKey,
+      journal: material.journal ?? {},
+      ...(material.pendingRotationSeed ? { pendingRotationSeed: material.pendingRotationSeed } : {}),
+    },
+  };
+}
+
+async function decryptRecord(
+  record: ExtensionEncryptedWalletRecord,
+  passcode: string,
+  options: { verifyHashLadder?: boolean } = {},
+): Promise<ExtensionPQWalletProfile> {
   const plaintext = await decryptStringWithPasscode(record.encryption, passcode, {
     aad: backupAad(record.preview.chainId),
   });
-  return normalizeProfile(JSON.parse(plaintext));
+  return normalizeProfile(JSON.parse(plaintext), options);
 }
 
 // ------------------------------------------------------------------ registry
@@ -305,6 +364,7 @@ export function summarizeExtensionAccount(account: ExtensionAccountRecord, activ
     address: accountAddressOfRecord(account.record),
     deploymentPublicKey: account.record.preview.deploymentPublicKey,
     keyVersion: account.record.preview.keyVersion,
+    keyType: account.record.preview.keyType ?? "mldsa65",
     active: account.id === activeId,
   };
 }
@@ -345,17 +405,29 @@ function nextAccountLabel(registry: ExtensionAccountsRegistry | undefined): stri
   return `Account ${n}`;
 }
 
-function freshProfile(): ExtensionPQWalletProfile {
+function freshProfile(keyType: ExtensionKeyType = "mldsa65"): ExtensionPQWalletProfile {
   const key = generateMLDSA65KeyPair(randomBytes(32));
-  return {
+  const base: ExtensionPQWalletProfile = {
     version: 1,
     chainId: MINERVA_DEFAULT_CHAIN_ID,
+    keyType: "mldsa65",
     currentKey: key,
     deploymentKey: key,
     deploymentPublicKey: key.publicKey,
     deploymentSalt: MINERVA_ZERO_HASH,
     currentPublicKeyCommitment: keccak256(key.publicKey),
     keyVersion: 1,
+  };
+  if (keyType !== "hash-ladder") return base;
+  // The ML-DSA pair stays in the profile so older code paths keep their shape and the
+  // account has a stable id, but it never controls this account: the hash-ladder key does.
+  const account = createHashLadderAccount();
+  return {
+    ...base,
+    keyType: "hash-ladder",
+    hashLadder: { seed: account.seed, accountKey: account.accountKey, journal: {} },
+    accountAddress: account.address,
+    currentPublicKeyCommitment: keccak256(account.accountKey),
   };
 }
 
@@ -376,11 +448,15 @@ async function verifyWalletPasscode(registry: ExtensionAccountsRegistry, passcod
  * Creates the first account of a brand-new wallet. When accounts already exist this behaves
  * like `addExtensionAccount` (the passcode must match the wallet's).
  */
-export async function createExtensionWalletProfile(passcode: string, label?: string): Promise<ExtensionPQWalletProfile> {
+export async function createExtensionWalletProfile(
+  passcode: string,
+  label?: string,
+  keyType: ExtensionKeyType = "mldsa65",
+): Promise<ExtensionPQWalletProfile> {
   assertPasscode(passcode);
   const registry = await loadExtensionAccounts();
-  if (registry) return (await addExtensionAccount(passcode, label)).profile;
-  const profile = freshProfile();
+  if (registry) return (await addExtensionAccount(passcode, label, keyType)).profile;
+  const profile = freshProfile(keyType);
   const record = await encryptedRecordFromProfile(profile, passcode);
   const account = accountFromRecord(record, label?.trim() || "Account 1", 0);
   await writeRegistry({ version: 1, accounts: [account], activeId: account.id });
@@ -391,16 +467,17 @@ export async function createExtensionWalletProfile(passcode: string, label?: str
 export async function addExtensionAccount(
   passcode: string,
   label?: string,
+  keyType: ExtensionKeyType = "mldsa65",
 ): Promise<{ profile: ExtensionPQWalletProfile; account: ExtensionAccountSummary }> {
   assertPasscode(passcode);
   const registry = await loadExtensionAccounts();
   if (!registry) {
-    const profile = await createExtensionWalletProfile(passcode, label);
+    const profile = await createExtensionWalletProfile(passcode, label, keyType);
     const account = (await getActiveExtensionAccount())!;
     return { profile, account };
   }
   await verifyWalletPasscode(registry, passcode);
-  const profile = freshProfile();
+  const profile = freshProfile(keyType);
   const record = await encryptedRecordFromProfile(profile, passcode);
   const account = accountFromRecord(record, label?.trim() || nextAccountLabel(registry), registry.accounts.length);
   const next = await writeRegistry({ ...registry, accounts: [...registry.accounts, account], activeId: account.id });
@@ -426,7 +503,7 @@ export async function importExtensionAccountFromKit(
     throw new Error("Recovery Kit is not valid JSON.");
   }
   if (kit?.format !== EXTENSION_BACKUP_FORMAT) throw new Error("Unsupported Recovery Kit format.");
-  const profile = await decryptRecord(kit, kitPasscode);
+  const profile = await decryptRecord(kit, kitPasscode, { verifyHashLadder: true });
 
   const registry = await loadExtensionAccounts();
   if (!registry) {
@@ -462,6 +539,24 @@ export async function unlockExtensionWalletProfile(passcode: string, accountId?:
  * deployment key (stable across PQ key rotations), so a profile is never written into
  * another account even if the active account changed meanwhile.
  */
+/**
+ * Re-reads `profile` from storage. The popup and the background worker each hold their own copy
+ * of an unlocked profile; hash-ladder signing re-reads it (under a lock) so the journal of
+ * signed transactions is the latest one, whichever context wrote it.
+ */
+export async function reloadExtensionWalletProfile(
+  profile: ExtensionPQWalletProfile,
+  passcode: string,
+): Promise<ExtensionPQWalletProfile> {
+  const registry = await requireRegistry();
+  const account = registry.accounts.find(
+    (a) => a.record.preview.deploymentPublicKey.toLowerCase() === profile.deploymentPublicKey.toLowerCase(),
+  );
+  if (!account) throw new Error("This profile does not belong to any account in the wallet.");
+  const stored = await decryptRecord(account.record, passcode);
+  return { ...stored, chainId: profile.chainId };
+}
+
 export async function saveExtensionWalletProfile(
   profile: ExtensionPQWalletProfile,
   passcode: string,
@@ -603,6 +698,33 @@ export async function rememberExtensionAccount(
 }
 
 export async function readExtensionPQAccount(profile: ExtensionPQWalletProfile): Promise<MinervaDevPQAccount> {
+  if (profile.keyType === "hash-ladder" && profile.hashLadder && profile.accountAddress) {
+    const config = { chainId: profile.chainId, rpcUrl: defaultMinervaRpcUrl(profile.chainId) };
+    const [status, latestBlock] = await Promise.all([
+      readHashLadderStatus(config, profile.accountAddress, profile.hashLadder.accountKey),
+      fetch(config.rpcUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }) })
+        .then((r) => r.json() as Promise<{ result?: Hex }>)
+        .then((r) => (r.result ? BigInt(r.result).toString() : "0"))
+        .catch(() => "0"),
+    ]);
+    const account: MinervaDevPQAccount = {
+      ok: true,
+      chainId: profile.chainId,
+      accountAddress: status.address,
+      deployed: status.deployed,
+      nonce: status.nonce.toString(),
+      balanceWei: "0",
+      balanceMrv: "0",
+      publicKey: profile.hashLadder.accountKey,
+      publicKeyCommitment: keccak256(profile.hashLadder.accountKey),
+      salt: MINERVA_ZERO_HASH,
+      nativeTransactionNonce: status.nonce.toString(),
+      signerMode: "PQ Native",
+      rawTransactionType: "MinervaPQTxV1",
+      latestBlock,
+    };
+    return account;
+  }
   return readMinervaDevPQAccount({
     publicKey: profile.deploymentPublicKey,
     salt: profile.deploymentSalt,

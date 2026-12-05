@@ -8,15 +8,18 @@ import { Card } from "@/components/Card";
 import { Input } from "@/components/Input";
 import { Button } from "@/components/Button";
 import { WarningCard } from "@/components/WarningCard";
+import { KeyTypePicker } from "@/components/KeyTypePicker";
 import { useAccountSnapshot } from "@/hooks/useAccountSnapshot";
+import { useHashLadderAvailability } from "@/hooks/useHashLadderAvailability";
 import { addWatchOnlyAccount, createAccount, importAccountFromKit, setActiveAccount } from "@/lib/accounts";
-import { getUnlockedWalletPasscode } from "@/lib/pqDevWallet";
+import { HASH_LADDER_NETWORK_REFUSAL } from "@/lib/hashLadder";
+import { getUnlockedWalletPasscode, type MinervaKeyType } from "@/lib/pqDevWallet";
 import { colors } from "@minerva/ui-tokens";
 
 type Mode = "create" | "import" | "watch";
 
 const MODES: { id: Mode; title: string; detail: string }[] = [
-  { id: "create", title: "New account", detail: "Generate a fresh ML-DSA-65 key and a new 0x address." },
+  { id: "create", title: "New account", detail: "Generate a fresh post-quantum key and a new 0x address." },
   { id: "import", title: "Import Recovery Kit", detail: "Add an existing Minerva Account from its exported kit." },
   { id: "watch", title: "Watch address", detail: "Follow any 0x address without a key. Read-only." },
 ];
@@ -24,6 +27,8 @@ const MODES: { id: Mode; title: string; detail: string }[] = [
 export default function AddAccount() {
   const snapshot = useAccountSnapshot();
   const [mode, setMode] = useState<Mode>("create");
+  const [keyType, setKeyType] = useState<MinervaKeyType>("mldsa65");
+  const hashLadder = useHashLadderAvailability(snapshot.chainId, snapshot.rpcUrl);
   const [label, setLabel] = useState("");
   const [kit, setKit] = useState("");
   const [kitPasscode, setKitPasscode] = useState("");
@@ -42,7 +47,10 @@ export default function AddAccount() {
       const walletPasscode = sessionPasscode ?? passcode;
       let created;
       if (mode === "create") {
-        created = await createAccount({ label, passcode: walletPasscode, chainId: snapshot.chainId });
+        if (keyType === "hash-ladder" && !hashLadder.active) throw new Error(HASH_LADDER_NETWORK_REFUSAL);
+        // Let the busy state render before the hash-based key generation blocks the JS thread.
+        if (keyType === "hash-ladder") await new Promise((resolve) => setTimeout(resolve, 50));
+        created = await createAccount({ label, passcode: walletPasscode, chainId: snapshot.chainId, keyType });
       } else if (mode === "import") {
         created = await importAccountFromKit({
           encoded: kit,
@@ -65,7 +73,7 @@ export default function AddAccount() {
 
   const canSubmit =
     !busy &&
-    (mode === "create" || (mode === "import" && kit.trim().length > 0) || (mode === "watch" && watchAddress.trim().length > 0)) &&
+    ((mode === "create" && (keyType !== "hash-ladder" || hashLadder.active)) || (mode === "import" && kit.trim().length > 0) || (mode === "watch" && watchAddress.trim().length > 0)) &&
     (!needsPasscode || passcode.length >= 8);
 
   return (
@@ -88,6 +96,8 @@ export default function AddAccount() {
         </View>
 
         <Input label="Name (optional)" placeholder={mode === "watch" ? "e.g. Treasury" : "e.g. Savings"} value={label} onChangeText={setLabel} />
+
+        {mode === "create" ? <KeyTypePicker value={keyType} onChange={setKeyType} availability={hashLadder} disabled={busy} /> : null}
 
         {mode === "import" ? (
           <View className="gap-3">
@@ -119,11 +129,22 @@ export default function AddAccount() {
           <Input label="Wallet passcode" value={passcode} onChangeText={setPasscode} secureTextEntry autoCapitalize="none" />
         ) : null}
 
+        {mode === "create" ? (
+          <WarningCard
+            severity="info"
+            title={keyType === "hash-ladder" ? "A fresh hash-based key" : "A fresh post-quantum key"}
+            detail={
+              keyType === "hash-ladder"
+                ? "A new MHL-1 key and Minerva Account address are generated and encrypted with your wallet passcode. Key generation takes a few seconds. A pending transaction from this account cannot be replaced or cancelled: wait for it to confirm."
+                : "A new ML-DSA-65 key pair and Minerva Account address are generated and encrypted with your wallet passcode. The account becomes active right away."
+            }
+          />
+        ) : null}
         {mode === "import" ? (
           <WarningCard
             severity="info"
             title="Imported accounts keep their address"
-            detail="The kit's key is re-encrypted under this wallet's passcode. Keep the original kit; it still restores the account anywhere."
+            detail="The kit's key is re-encrypted under this wallet's passcode. Keep the original kit; it still restores the account anywhere. A hash-based (MHL-1) key belongs to one device: stop using that account on any other device before importing it here."
           />
         ) : null}
         {mode === "watch" ? (
@@ -133,7 +154,7 @@ export default function AddAccount() {
         {error ? <WarningCard severity="warning" title="Could not add account" detail={error} /> : null}
 
         <Button size="block" onPress={submit} disabled={!canSubmit}>
-          {busy ? "Adding…" : mode === "create" ? "Create account" : mode === "import" ? "Import account" : "Add watch-only"}
+          {busy ? (mode === "create" ? (keyType === "hash-ladder" ? "Generating hash-based key…" : "Generating ML-DSA key…") : "Adding…") : mode === "create" ? "Create account" : mode === "import" ? "Import account" : "Add watch-only"}
         </Button>
       </View>
     </PageContainer>

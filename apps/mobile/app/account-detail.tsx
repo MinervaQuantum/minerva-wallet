@@ -18,6 +18,7 @@ import { WarningCard } from "@/components/WarningCard";
 import { useAccountSnapshot } from "@/hooks/useAccountSnapshot";
 import {
   accountAddress,
+  accountKeyType,
   listAccounts,
   moveAccount,
   removeAccount,
@@ -27,6 +28,8 @@ import {
   type WalletAccountRecord,
 } from "@/lib/accounts";
 import { onWalletChange } from "@/lib/walletEvents";
+import { formatSignaturesLeft } from "@/lib/hashLadder";
+import type { MinervaKeyType } from "@/lib/pqDevWallet";
 
 /** Detail and management of one account: rename, hide, reorder, remove, plus the live data when active. */
 export default function AccountDetail() {
@@ -34,6 +37,7 @@ export default function AccountDetail() {
   const params = useLocalSearchParams<{ id?: string }>();
   const [record, setRecord] = useState<WalletAccountRecord | undefined>();
   const [address, setAddress] = useState<Hex | undefined>();
+  const [keyType, setKeyType] = useState<MinervaKeyType>("mldsa65");
   const [count, setCount] = useState(0);
   const [label, setLabel] = useState("");
   const [removeArmed, setRemoveArmed] = useState(false);
@@ -49,6 +53,7 @@ export default function AccountDetail() {
     if (found) {
       setLabel(found.label);
       setAddress(await accountAddress(found));
+      setKeyType(await accountKeyType(found).catch(() => "mldsa65" as const));
     }
   }, [params.id, snapshot.activeAccount?.id]);
 
@@ -59,7 +64,18 @@ export default function AccountDetail() {
 
   const isActive = Boolean(record && record.id === snapshot.activeAccount?.id);
   const account = snapshot.account;
-  const badge = record?.kind === "watch" ? "Watch-only" : isActive ? (account.deployed ? account.security.mode : "Counterfactual") : "ML-DSA account";
+  const hashLadder = record?.kind === "pq" && keyType === "hash-ladder";
+  const keyName = hashLadder ? "hash-based" : "ML-DSA";
+  const badge =
+    record?.kind === "watch"
+      ? "Watch-only"
+      : isActive
+        ? account.deployed
+          ? account.security.mode
+          : "Counterfactual"
+        : hashLadder
+          ? "Hash-based account"
+          : "ML-DSA account";
 
   const run = async (action: () => Promise<unknown>, done?: string) => {
     setBusy(true);
@@ -119,7 +135,11 @@ export default function AccountDetail() {
           <WarningCard
             severity="info"
             title="Counterfactual address"
-            detail="The address is derived and reserved. It deploys on chain on the first PQ action."
+            detail={
+              hashLadder
+                ? "The address is derived and reserved. A hash-based account deploys itself at its first key rotation."
+                : "The address is derived and reserved. It deploys on chain on the first PQ action."
+            }
           />
         ) : null}
 
@@ -163,7 +183,11 @@ export default function AccountDetail() {
             </View>
           </View>
           <View className="mt-4">
-            <Row label="Type" value={record.kind === "watch" ? "Watch-only address" : "ML-DSA-65 account"} showChevron={false} />
+            <Row label="Type" value={record.kind === "watch" ? "Watch-only address" : hashLadder ? "Hash-based account" : "ML-DSA-65 account"} showChevron={false} />
+            {record.kind === "pq" ? <Row label="Key type" value={hashLadder ? "Hash-based (MHL-1)" : "ML-DSA-65"} showChevron={false} /> : null}
+            {hashLadder && isActive ? (
+              <Row label="Signatures left" value={formatSignaturesLeft(snapshot.hashLadderStatus)} showChevron={false} />
+            ) : null}
             <Row label="Added" value={new Date(record.createdAt).toLocaleDateString()} showChevron={false} last />
           </View>
         </Card>
@@ -185,7 +209,7 @@ export default function AccountDetail() {
               detail={account.deployed ? snapshot.readinessLabel : `${snapshot.readinessLabel} · ${snapshot.deploymentLabel}`}
               onPress={() => router.push("/(tabs)/security")}
             />
-            <SettingsRow Icon={KeyRound} label="Control Key & recovery" detail="Rotate the ML-DSA key or back up the Recovery Kit" onPress={() => router.push("/recovery")} />
+            <SettingsRow Icon={KeyRound} label="Control Key & recovery" detail={`Rotate the ${keyName} key or back up the Recovery Kit`} onPress={() => router.push("/recovery")} />
             <SettingsRow Icon={BookUser} label="Address book" detail="Saved contacts with poisoning checks" onPress={() => router.push("/address-book" as Href)} />
           </View>
         ) : null}
@@ -197,7 +221,7 @@ export default function AccountDetail() {
           <Text variant="caption" muted className="mb-3">
             {record.kind === "watch"
               ? "Stops following this address. Nothing on chain changes."
-              : "Deletes this account's ML-DSA key from this device. Export its Recovery Kit first; without it the funds are unreachable."}
+              : `Deletes this account's ${keyName} key from this device. Export its Recovery Kit first; without it the funds are unreachable.`}
           </Text>
           {removeArmed ? (
             <View className="flex-row gap-3">

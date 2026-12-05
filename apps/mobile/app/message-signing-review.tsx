@@ -16,6 +16,7 @@ import { useAccountSnapshot } from "@/hooks/useAccountSnapshot";
 import { requireUnlockedWalletProfile } from "@/lib/pqDevWallet";
 import { DappRequestRejectedError, getDappRequest, isDappRequestOpen, rejectDappRequest, resolveDappRequest } from "@/lib/dapp/requestBridge";
 import type { SignRequestPayload } from "@/lib/dapp/providerHandler";
+import { HASH_LADDER_MESSAGE_SIGNING_REFUSAL } from "@/lib/hashLadder";
 import { decodeMessageForReview, isTypedDataMethod, messagePayloadFromParams, signMinervaMessageProof, type DecodedMessage } from "@/lib/dapp/signing";
 
 function stringify(value: unknown): string {
@@ -64,7 +65,8 @@ export default function MessageSigningReview() {
 
   const typed = request ? isTypedDataMethod(request.payload.method) : false;
   const accountMismatch = Boolean(request && snapshot.activeAddress && request.payload.account.toLowerCase() !== snapshot.activeAddress.toLowerCase());
-  const blocked = Boolean(decoded.error) || snapshot.isWatchOnly || accountMismatch;
+  const hashLadder = snapshot.keyType === "hash-ladder";
+  const blocked = Boolean(decoded.error) || snapshot.isWatchOnly || accountMismatch || hashLadder;
   const critical = decoded.message?.warnings.some((w) => w.severity === "critical") ?? false;
 
   const finish = () => {
@@ -136,6 +138,7 @@ export default function MessageSigningReview() {
         </Card>
 
         {decoded.error ? <WarningCard severity="critical" title="Request cannot be signed" detail={decoded.error} /> : null}
+        {hashLadder ? <WarningCard severity="critical" title="Hash-based account" detail={HASH_LADDER_MESSAGE_SIGNING_REFUSAL} /> : null}
         {snapshot.isWatchOnly ? (
           <WarningCard severity="critical" title="Watch-only account" detail="This account has no keys on this device, so it cannot sign. Switch to a Minerva Account with keys." />
         ) : null}

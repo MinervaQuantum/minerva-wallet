@@ -26,6 +26,7 @@ import {
 import { recordWalletActivity } from "@/lib/walletActivity";
 import { getBackupState, getRehearsalState, markBackedUp } from "@/lib/backupState";
 import { DebugOnly } from "@/components/DebugOnly";
+import { formatSignaturesLeft } from "@/lib/hashLadder";
 
 type BackupStatus = "idle" | "exporting" | "exported" | "reviewed" | "restoring" | "restored" | "error";
 
@@ -66,8 +67,14 @@ export default function Recovery() {
   const hasBackup = Boolean(lastBackupAt);
   const pqKeyVersion = snapshot.pqProfile?.keyVersion ?? 1;
   const walletUnlocked = snapshot.walletStatus === "unlocked";
+  const hashLadder = snapshot.keyType === "hash-ladder";
+  const keyName = hashLadder ? "hash-based" : "ML-DSA";
+  // A hash-based account deploys itself as part of its first rotation.
   const canRotatePQ =
-    walletUnlocked && snapshot.isMinervaDevnet && snapshot.account.deployed && snapshot.pqRotateStatus !== "requesting";
+    walletUnlocked &&
+    snapshot.isMinervaDevnet &&
+    (snapshot.account.deployed || hashLadder) &&
+    snapshot.pqRotateStatus !== "requesting";
   const rotatePQ = () => {
     void snapshot.rotatePQKey().catch(() => undefined);
   };
@@ -158,7 +165,7 @@ export default function Recovery() {
           {
             type: "security",
             title: "PQ backup restored",
-            detail: `ML-DSA key v${profile.keyVersion} restored on this device`,
+            detail: `${profile.keyType === "hash-ladder" ? "Hash-based" : "ML-DSA"} key v${profile.keyVersion} restored on this device`,
             badge: "PQ Native",
             security: "Local encrypted backup",
             status: "success",
@@ -182,7 +189,7 @@ export default function Recovery() {
 
       <View className="gap-5">
         <Text variant="body" muted>
-          Your Minerva address stays the same. Recovery protects the ML-DSA key behind it.
+          {`Your Minerva address stays the same. Recovery protects the ${keyName} key behind it.`}
         </Text>
 
         <View className="bg-mv-panel border border-mv-line-strong rounded-xl p-5">
@@ -213,27 +220,38 @@ export default function Recovery() {
           <WarningCard
             severity="review"
             title="Unlock required"
-            detail="Unlock before exporting Recovery Kits, restoring keys, or rotating the ML-DSA key."
+            detail={`Unlock before exporting Recovery Kits, restoring keys, or rotating the ${keyName} key.`}
           />
         ) : null}
-        {snapshot.isMinervaDevnet && !snapshot.account.deployed ? (
+        {snapshot.isMinervaDevnet && !snapshot.account.deployed && !hashLadder ? (
           <WarningCard
             severity="review"
             title="Deploy before rotating"
             detail="The account must exist onchain before it can authorize a PQ key rotation."
           />
         ) : null}
-        {snapshot.pqRotateStatus === "success" ? (
+        {snapshot.pqRotateStatus === "success" && !hashLadder ? (
           <WarningCard
             severity="info"
             title="PQ key rotated"
             detail={snapshot.pqRotateReceipt?.transactionHash ?? "The new ML-DSA key is now active."}
           />
         ) : null}
+        {snapshot.pqRotateStatus === "success" && hashLadder ? (
+          <WarningCard
+            severity="warning"
+            title={snapshot.pqRotateReceipt?.status === "pending" ? "Hash-based key rotation pending" : "Hash-based key rotated"}
+            detail={
+              snapshot.pqRotateReceipt?.status === "pending"
+                ? `Rotation ${snapshot.pqRotateReceipt.transactionHash} is not confirmed yet. The new key is saved and takes over once it confirms. Then export a new Recovery Kit: the old kit no longer controls the account.`
+                : "A fresh key with 65,536 signatures is active. Export a new Recovery Kit now: the old kit no longer controls the account."
+            }
+          />
+        ) : null}
         {snapshot.pqRotateStatus === "error" ? (
           <WarningCard
             severity="warning"
-            title="PQ key rotation failed"
+            title={hashLadder ? "Hash-based key rotation failed" : "PQ key rotation failed"}
             detail={snapshot.pqRotateError ?? "The old key remains active."}
           />
         ) : null}
@@ -251,11 +269,18 @@ export default function Recovery() {
             detail="Confirm the account details below before replacing the on-device PQ profile."
           />
         ) : null}
+        {backupStatus === "reviewed" && restorePreview?.keyType === "hash-ladder" ? (
+          <WarningCard
+            severity="warning"
+            title="Hash-based key: one device"
+            detail="A hash-based key belongs to one device. Stop using this account on any other device before restoring it here, and wait for its pending transactions to confirm."
+          />
+        ) : null}
         {backupStatus === "restored" ? (
           <WarningCard
             severity="info"
             title="Recovery Kit restored"
-            detail="The on-device ML-DSA wallet profile was replaced and live state is refreshing."
+            detail="The on-device wallet profile was replaced and live state is refreshing."
           />
         ) : null}
         {backupStatus === "error" ? (
@@ -277,7 +302,16 @@ export default function Recovery() {
                 value={snapshot.account.deployed ? "Deployed" : "Counterfactual"}
                 showChevron={false}
               />
+              <Row label="Key type" value={hashLadder ? "Hash-based (MHL-1)" : "ML-DSA-65"} showChevron={false} />
               <Row label="Key version" value={`v${pqKeyVersion}`} showChevron={false} />
+              {hashLadder ? (
+                <Row
+                  label="Signatures left"
+                  detail="On this key. Rotate before it runs out."
+                  value={formatSignaturesLeft(snapshot.hashLadderStatus)}
+                  showChevron={false}
+                />
+              ) : null}
               <Row
                 label="Active key"
                 value={shortHash(snapshot.pqCurrentPublicKeyCommitment)}
@@ -292,8 +326,13 @@ export default function Recovery() {
             </View>
             <View className="mt-4">
               <Button onPress={rotatePQ} disabled={!canRotatePQ}>
-                {snapshot.pqRotateStatus === "requesting" ? "Rotating PQ Key" : "Rotate PQ Key"}
+                {snapshot.pqRotateStatus === "requesting" ? "Rotating…" : hashLadder ? "Rotate hash-based key" : "Rotate PQ Key"}
               </Button>
+              {hashLadder ? (
+                <Text variant="caption" muted className="mt-2">
+                  A fresh hash-based key with 65,536 signatures replaces the current one; the 0x address stays the same. The first rotation also deploys the account. Export a new Recovery Kit afterwards: the old kit no longer controls the account.
+                </Text>
+              ) : null}
               {!walletUnlocked ? (
                 <View className="mt-3">
                   <Button variant="secondary" onPress={() => router.push("/unlock")}>
@@ -311,7 +350,7 @@ export default function Recovery() {
               Backup & restore
             </Text>
             <Text variant="caption" muted className="mt-1">
-              Encrypted backup protects the active ML-DSA private key with a passcode before sharing.
+              {`Encrypted backup protects the active ${keyName} private key with a passcode before sharing.`}
             </Text>
             <View className="mt-4">
               <Input
@@ -383,6 +422,7 @@ export default function Recovery() {
             {restorePreview ? (
               <View className="mt-4">
                 <Row label="Backup type" value={restorePreview.encrypted ? "Encrypted" : "Plain JSON"} showChevron={false} />
+                <Row label="Key type" value={restorePreview.keyType === "hash-ladder" ? "Hash-based (MHL-1)" : "ML-DSA-65"} showChevron={false} />
                 <Row label="Chain ID" value={String(restorePreview.chainId)} showChevron={false} />
                 <Row
                   label="Account"
@@ -429,7 +469,7 @@ export default function Recovery() {
             label="Key rotation"
             detail={
               snapshot.isMinervaDevnet
-                ? `On-device ML-DSA key v${pqKeyVersion}`
+                ? `On-device ${keyName} key v${pqKeyVersion}`
                 : "Available on Minerva PQ networks"
             }
             onPress={snapshot.isMinervaDevnet && canRotatePQ ? rotatePQ : undefined}

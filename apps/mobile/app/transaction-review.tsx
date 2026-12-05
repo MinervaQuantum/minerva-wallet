@@ -28,6 +28,7 @@ import {
 import { useAccountSnapshot } from "@/hooks/useAccountSnapshot";
 import { listContacts, type Contact } from "@/lib/addressBook";
 import { getDappRequest, isDappRequestOpen, rejectDappRequest, resolveDappRequest } from "@/lib/dapp/requestBridge";
+import { HASH_LADDER_NO_REPLACEMENT_TEXT, HashLadderPendingError, hashLadderMaxFeeWei } from "@/lib/hashLadder";
 
 type FeeChoice = MinervaFeeLevel | "custom";
 
@@ -92,6 +93,9 @@ export default function TransactionReview() {
   const [customGwei, setCustomGwei] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
   const [submitError, setSubmitError] = useState<string | undefined>();
+  const hashLadder = snapshot.keyType === "hash-ladder";
+  const [hashLadderFeeWei, setHashLadderFeeWei] = useState<bigint | undefined>();
+  const [earlierPending, setEarlierPending] = useState(false);
 
   const missingRequired = !target || parsedValueWei === undefined || (parsedValueWei <= 0n && !contractCall);
 
@@ -167,6 +171,23 @@ export default function TransactionReview() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot.estimateFees]);
 
+  // A hash-based account pays one fee the wallet core sets with headroom; there is no fee choice
+  // because a pending transaction can never be re-signed with another fee.
+  useEffect(() => {
+    if (!hashLadder || !snapshot.rpcUrl) return;
+    let active = true;
+    hashLadderMaxFeeWei({ chainId: snapshot.chainId, rpcUrl: snapshot.rpcUrl })
+      .then((fee) => {
+        if (active) setHashLadderFeeWei(fee);
+      })
+      .catch(() => {
+        if (active) setHashLadderFeeWei(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [hashLadder, snapshot.chainId, snapshot.rpcUrl]);
+
   const selectedFee: MinervaFeeCaps | undefined = useMemo(() => {
     if (feeChoice === "custom") {
       try {
@@ -219,13 +240,16 @@ export default function TransactionReview() {
     !walletUnlocked ||
     watchOnly ||
     needsAcknowledgement ||
-    (feeChoice === "custom" && !selectedFee) ||
+    (!hashLadder && feeChoice === "custom" && !selectedFee) ||
     snapshot.pqTxStatus === "requesting";
 
   const recipientForDisplay = (params.recipient && isValidEvmAddress(params.recipient) ? params.recipient : target) as string | undefined;
   const contractLabel = targetHasCode === undefined ? "Checking" : targetHasCode ? (token ? "Token contract" : review.unknownContract ? "Unknown contract" : "Known contract") : "Wallet address";
-  const feeValue =
-    selectedFee && sim?.gasEstimate !== undefined
+  const feeValue = hashLadder
+    ? hashLadderFeeWei !== undefined
+      ? `≤ ${formatBalanceWei(hashLadderFeeWei)} ${nativeSymbol}`
+      : `${nativeSymbol} gas`
+    : selectedFee && sim?.gasEstimate !== undefined
       ? `≤ ${formatBalanceWei(selectedFee.gasFeeCap * sim.gasEstimate)} ${nativeSymbol}`
       : sim?.maxFeeWei !== undefined
         ? `~${formatBalanceWei(sim.maxFeeWei)} ${nativeSymbol}`
@@ -239,12 +263,13 @@ export default function TransactionReview() {
   const confirm = async () => {
     if (!target || parsedValueWei === undefined) return;
     setSubmitError(undefined);
+    setEarlierPending(false);
     try {
       const receipt = await snapshot.sendPQTransfer({
         target,
         valueWei: parsedValueWei.toString(),
         data,
-        fee: selectedFee,
+        fee: hashLadder ? undefined : selectedFee,
         title: token ? `Sent ${amountLabel}` : dapp ? `${params.appName ?? dapp.meta.origin}: ${review.action}` : contractCall ? review.action : `Sent ${amountLabel}`,
         detail: recipientForDisplay ? `To ${recipientForDisplay.slice(0, 6)}...${recipientForDisplay.slice(-4)}` : undefined,
         asset: token?.symbol ?? params.asset ?? nativeSymbol,
@@ -257,6 +282,8 @@ export default function TransactionReview() {
       }
       router.replace("/(tabs)/activity");
     } catch (error) {
+      // HashLadderPendingError: nothing new was signed; its message says why and what to do.
+      setEarlierPending(error instanceof HashLadderPendingError);
       setSubmitError(error instanceof Error ? error.message : "Transaction failed.");
     }
   };
@@ -295,13 +322,20 @@ export default function TransactionReview() {
             <Row label="Approvals" value={review.approval ? (review.approval.unlimited ? "Unlimited" : review.approval.amountWei.toString()) : "None"} showChevron={false} />
             <Row label="Requesting app" value={review.requestingApp} showChevron={false} />
             <Row label="Recipient type" value={contractLabel} showChevron={false} />
-            <Row label="Validation" value="ML-DSA PQ signature" showChevron={false} last />
+            <Row label="Validation" value={hashLadder ? "MHL-1 hash-based signature" : "ML-DSA PQ signature"} showChevron={false} last />
           </View>
           <Text variant="caption" muted className="mt-3">
             {review.disclaimer}
           </Text>
         </Card>
 
+        {hashLadder ? (
+          <WarningCard
+            severity="review"
+            title="Hash-based account: one fee, no replacement"
+            detail={`The wallet sets one fee with headroom for this transaction. ${HASH_LADDER_NO_REPLACEMENT_TEXT}`}
+          />
+        ) : (
         <Card>
           <Text variant="caption" muted weight="medium" className="uppercase tracking-wider">
             Network fee
@@ -346,6 +380,7 @@ export default function TransactionReview() {
             Fee caps bound what the envelope can pay per gas; the node charges the base fee plus tip, never more than the cap.
           </Text>
         </Card>
+        )}
 
         {review.warnings.map((warning) => (
           <WarningCard key={warning.id} severity={warning.severity} title={warning.title} detail={warning.detail} />
@@ -371,7 +406,7 @@ export default function TransactionReview() {
           <WarningCard severity="review" title="Unlock required" detail="Unlock Minerva Wallet before signing this PQ transaction." />
         ) : null}
         {submitError || snapshot.pqTxStatus === "error" ? (
-          <WarningCard severity="review" title="PQ transaction failed" detail={submitError ?? snapshot.pqTxError ?? "Fund and deploy the Minerva Account before confirming."} />
+          <WarningCard severity="review" title={earlierPending ? "Earlier transaction still pending" : "PQ transaction failed"} detail={submitError ?? snapshot.pqTxError ?? "Fund and deploy the Minerva Account before confirming."} />
         ) : null}
 
         <Pressable onPress={() => setAdvanced((a) => !a)} className="flex-row items-center gap-2 py-2">
@@ -391,11 +426,11 @@ export default function TransactionReview() {
             <Row label="Gas price" value={sim?.gasPriceWei !== undefined ? `${sim.gasPriceWei.toString()} wei` : "—"} showChevron={false} />
             <Row
               label="Fee caps"
-              value={selectedFee ? `tip ${selectedFee.gasTipCap.toString()} / cap ${selectedFee.gasFeeCap.toString()} wei` : "node estimate"}
+              value={hashLadder ? "set by the wallet core (no bump)" : selectedFee ? `tip ${selectedFee.gasTipCap.toString()} / cap ${selectedFee.gasFeeCap.toString()} wei` : "node estimate"}
               showChevron={false}
             />
             <Row label="Total out" value={sim ? `${formatBalanceWei(sim.totalOutWei)} ${nativeSymbol}` : "—"} showChevron={false} />
-            <Row label="Precompile" value={snapshot.isMinervaDevnet ? "0x0000…4D00" : "n/a"} showChevron={false} last />
+            <Row label="Precompile" value={hashLadder ? "none (MHL-1 verified by consensus)" : snapshot.isMinervaDevnet ? "0x0000…4D00" : "n/a"} showChevron={false} last />
           </Card>
         ) : null}
 

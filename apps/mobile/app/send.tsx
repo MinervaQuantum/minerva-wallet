@@ -24,6 +24,7 @@ import {
   type MinervaSimulationResult,
 } from "@minerva/evm";
 import { listContacts, type Contact } from "@/lib/addressBook";
+import { HASH_LADDER_NO_REPLACEMENT_TEXT, hashLadderMaxFeeWei } from "@/lib/hashLadder";
 import type { TrackedTokenBalance } from "@/lib/tokens";
 
 type Asset = { kind: "native" } | { kind: "token"; token: TrackedTokenBalance };
@@ -77,6 +78,7 @@ export default function Send() {
   const accountReady = snapshot.accountReady && snapshot.status === "live";
   const walletUnlocked = snapshot.walletStatus === "unlocked";
   const watchOnly = snapshot.isWatchOnly;
+  const hashLadder = snapshot.keyType === "hash-ladder";
 
   // Preselect a token when arriving from its detail screen.
   useEffect(() => {
@@ -166,6 +168,17 @@ export default function Send() {
       return;
     }
     try {
+      if (hashLadder) {
+        // The fee a hash-based send reserves is set by the wallet core, not by the simulation.
+        if (!snapshot.rpcUrl) throw new Error("Max needs a live gas price.");
+        const spendableWei = snapshot.balanceWei - (await hashLadderMaxFeeWei({ chainId: snapshot.chainId, rpcUrl: snapshot.rpcUrl }));
+        if (spendableWei <= 0n) {
+          setMaxError("Balance is not enough to cover the network fee.");
+          return;
+        }
+        setAmount(formatNativeAmountInput(spendableWei));
+        return;
+      }
       const estimate = await snapshot.simulateTransfer({ to: normalizeEvmAddress(trimmedRecipient), valueWei: 1n });
       if (estimate.maxFeeWei === undefined) {
         setMaxError("Max needs a live gas price and gas estimate.");
@@ -215,6 +228,9 @@ export default function Send() {
         ) : null}
         {accountReady && !walletUnlocked && !watchOnly ? (
           <WarningCard severity="review" title="Unlock required" detail="Viewing balance works while locked. Unlock before signing a transfer." />
+        ) : null}
+        {hashLadder && !watchOnly ? (
+          <WarningCard severity="info" title="Hash-based account" detail={HASH_LADDER_NO_REPLACEMENT_TEXT} />
         ) : null}
 
         <View className="gap-3">

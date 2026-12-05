@@ -12,6 +12,7 @@ import { shareReadinessReport } from "@/lib/externalActions";
 import { readinessScore } from "@minerva/core";
 import { colors } from "@minerva/ui-tokens";
 import { useAccountSnapshot } from "@/hooks/useAccountSnapshot";
+import { formatSignaturesLeft } from "@/lib/hashLadder";
 
 /** Source: SWallet `Wallet analytics.png` + `Wallet analytics (transactions).png`
  *  adapted to security/quantum readiness. */
@@ -19,6 +20,7 @@ export default function ReadinessReport() {
   const snapshot = useAccountSnapshot();
   const account = snapshot.account;
   const score = readinessScore(account.security);
+  const hashLadder = snapshot.keyType === "hash-ladder";
   const segments = [
     { value: score, color: colors.hero.green, label: "PQ coverage" },
     { value: Math.max(0, 100 - score), color: colors.warningStrong, label: "Needs attention" },
@@ -61,10 +63,19 @@ export default function ReadinessReport() {
           <Card>
             <Row
               label="Validation"
-              value="ML-DSA PQ signature"
+              value={hashLadder ? "MHL-1 hash-based signature" : "ML-DSA PQ signature"}
               detail={`Active on ${snapshot.chainName}`}
               showChevron={false}
             />
+            {hashLadder ? <Row label="Key type" value="Hash-based (MHL-1)" showChevron={false} /> : null}
+            {hashLadder ? (
+              <Row
+                label="Signatures left"
+                value={formatSignaturesLeft(snapshot.hashLadderStatus)}
+                detail="On this key. Rotate before it runs out."
+                showChevron={false}
+              />
+            ) : null}
             <Row label="Recovery" value="Encrypted Recovery Kit" showChevron={false} />
             <Row label="Network" value={snapshot.chainName} showChevron={false} />
             <Row

@@ -21,6 +21,7 @@ import {
 } from "@minerva/evm";
 import { requireUnlockedWalletProfile } from "@/lib/pqDevWallet";
 import { minervaDevnetPQNativeGasKey } from "@/lib/mrvDevnetWalletFlow";
+import { HASH_LADDER_DEVICE_KEYS_REFUSAL } from "@/lib/hashLadder";
 import { readPublicEnv } from "@/lib/runtimeConfig";
 
 const STORAGE_KEY = "minerva.wallet.devicekeys.v1";
@@ -149,6 +150,7 @@ export async function enrollDeviceKeyFromWallet(args: {
   const scope = { targets, valueLimitWei, windowSeconds, expiry };
 
   const profile = requireUnlockedWalletProfile(args.chainId);
+  if (profile.keyType === "hash-ladder") throw new Error(HASH_LADDER_DEVICE_KEYS_REFUSAL);
   const gasKey = minervaDevnetPQNativeGasKey(profile);
   const config = sdkConfigFor(args.chainId, args.rpcUrl);
   const authorization = await readMinervaPQEnrollAuthorization(
@@ -200,6 +202,7 @@ export async function revokeDeviceKeyFromWallet(args: {
   commitment: Hex;
 }): Promise<DeviceKeyRecord | undefined> {
   const profile = requireUnlockedWalletProfile(args.chainId);
+  if (profile.keyType === "hash-ladder") throw new Error(HASH_LADDER_DEVICE_KEYS_REFUSAL);
   const gasKey = minervaDevnetPQNativeGasKey(profile);
   const config = sdkConfigFor(args.chainId, args.rpcUrl);
   const authorization = await readMinervaPQRevokeAuthorization(

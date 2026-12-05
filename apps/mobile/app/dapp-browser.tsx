@@ -88,9 +88,10 @@ export default function DappBrowser() {
       activeAddress: snapshot.activeAddress,
       walletStatus: snapshot.walletStatus as DappWalletContext["walletStatus"],
       isWatchOnly: snapshot.isWatchOnly,
+      keyType: snapshot.keyType,
       setChain: snapshot.setChain,
     }),
-    [snapshot.activeAddress, snapshot.chainId, snapshot.isWatchOnly, snapshot.rpcUrl, snapshot.setChain, snapshot.walletStatus],
+    [snapshot.activeAddress, snapshot.chainId, snapshot.isWatchOnly, snapshot.keyType, snapshot.rpcUrl, snapshot.setChain, snapshot.walletStatus],
   );
   const contextRef = useRef(walletContext);
   contextRef.current = walletContext;

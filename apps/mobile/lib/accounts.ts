@@ -11,6 +11,7 @@ import {
   readWalletSlotPreview,
   setActiveWalletSlot,
   switchWalletSlot,
+  type MinervaKeyType,
 } from "@/lib/pqDevWallet";
 import { emitWalletChange } from "@/lib/walletEvents";
 
@@ -113,6 +114,12 @@ export async function getActiveAccount(): Promise<WalletAccountRecord | undefine
   return active;
 }
 
+/** Key type of a record's slot ("mldsa65" for ML-DSA and watch-only records). */
+export async function accountKeyType(record: WalletAccountRecord): Promise<MinervaKeyType> {
+  if (record.kind !== "pq" || !record.slot) return "mldsa65";
+  return (await readWalletSlotPreview(record.slot))?.keyType === "hash-ladder" ? "hash-ladder" : "mldsa65";
+}
+
 /** Resolves the display address of a record (watch-only: stored; PQ: from the slot preview). */
 export async function accountAddress(record: WalletAccountRecord): Promise<Hex | undefined> {
   if (record.kind === "watch") return record.address;
@@ -164,12 +171,17 @@ function nextLabel(accounts: WalletAccountRecord[]): string {
   return `Account ${n}`;
 }
 
-/** Creates a new ML-DSA account. Uses the unlocked session passcode unless one is given. */
-export async function createAccount(options: { label?: string; passcode?: string; chainId?: number } = {}): Promise<WalletAccountRecord> {
+/**
+ * Creates a new account (ML-DSA-65 unless `keyType` is "hash-ladder"; the caller checks that the
+ * network accepts hash-based accounts). Uses the unlocked session passcode unless one is given.
+ */
+export async function createAccount(
+  options: { label?: string; passcode?: string; chainId?: number; keyType?: MinervaKeyType } = {},
+): Promise<WalletAccountRecord> {
   const passcode = options.passcode ?? getUnlockedWalletPasscode();
   if (!passcode) throw new Error("Unlock the wallet before adding an account.");
   const registry = await ensureAccountsRegistry();
-  const { slot } = await createWalletProfileInNewSlot(passcode, options.chainId);
+  const { slot } = await createWalletProfileInNewSlot(passcode, options.chainId, options.keyType ?? "mldsa65");
   const record: WalletAccountRecord = {
     id: newId(),
     kind: "pq",

@@ -16,6 +16,7 @@
 import type { Hex } from "@minerva/core";
 import { signMLDSA65 } from "@minerva/evm";
 import type { MinervaDevPQWalletProfile } from "@/lib/pqDevWallet";
+import { HASH_LADDER_MESSAGE_SIGNING_REFUSAL } from "@/lib/hashLadder";
 import { decodeUtf8, hexToBytes, isHex, keccak256, sameAddress, stringToHex } from "./hashing";
 
 export const MINERVA_MESSAGE_CONTEXT = "MINERVA_MESSAGE_V1";
@@ -114,6 +115,11 @@ export function signMinervaMessageProof(
   account: string,
   fallbackChainId: number,
 ): MinervaMessageProof {
+  if (profile.keyType === "hash-ladder") {
+    // Off-chain signatures would spend one-time leaves outside the nonce rule, so a hash-based
+    // account does not sign messages (its contract rejects isValidSignature too).
+    throw new Error(HASH_LADDER_MESSAGE_SIGNING_REFUSAL);
+  }
   const payload = messagePayloadFromParams(method, params ?? [], account);
   const messageHash = hashMessagePayload(method, payload);
   const publicKeyCommitment = profile.currentPublicKeyCommitment ?? keccak256(profile.currentKey.publicKey);

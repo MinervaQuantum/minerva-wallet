@@ -14,6 +14,7 @@ import { invalidParams, ProviderRpcError, PROVIDER_ERROR_CODES, toProviderError,
 import { isHex, quantityToBigInt, sameAddress, toQuantityHex } from "./hashing";
 import { isMessageSigningMethod, isTypedDataMethod, type MinervaMessageProof } from "./signing";
 import type { DappWalletContext } from "./walletContext";
+import { HASH_LADDER_MESSAGE_SIGNING_REFUSAL } from "@/lib/hashLadder";
 
 export const READ_ONLY_RPC_METHODS = new Set([
   "eth_call",
@@ -356,6 +357,8 @@ async function dispatch(ctx: DappWalletContext, meta: DappRequestMeta, method: s
   if (isMessageSigningMethod(method)) {
     const { accounts } = await connectedAccounts(ctx, meta, options);
     const account = assertCanSign(ctx, accounts);
+    // Hash-based accounts sign transactions only (see lib/dapp/signing.ts, which refuses too).
+    if (ctx.keyType === "hash-ladder") throw new ProviderRpcError(PROVIDER_ERROR_CODES.unsupportedMethod, HASH_LADDER_MESSAGE_SIGNING_REFUSAL);
     const kind = isTypedDataMethod(method) ? "sign-typed-data" : "sign-message";
     const { request, promise } = createDappRequest<MinervaMessageProof, SignRequestPayload>(kind, meta, {
       method,

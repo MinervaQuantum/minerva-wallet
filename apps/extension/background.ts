@@ -833,6 +833,13 @@ async function signMinervaMessageProof(
   account: string,
 ): Promise<MinervaMessageProof> {
   const profile = withActiveChain(await unlockExtensionWalletProfile(passcode), (await activeChain()).chainId);
+  if (profile.keyType === "hash-ladder") {
+    // Off-chain signatures would spend one-time leaves outside the nonce rule, so a
+    // hash-based account does not sign messages (its contract rejects isValidSignature too).
+    throw new Error(
+      "This account uses a hash-based key, which signs transactions only. Use an ML-DSA-65 account to sign messages for this site.",
+    );
+  }
   const payload = messagePayloadFromParams(pending.method, pending.params, account);
   const messageHash = hashMessagePayload(pending.method, payload);
   const publicKeyCommitment = profile.currentPublicKeyCommitment ?? keccak256(profile.currentKey.publicKey);

@@ -100,7 +100,7 @@ export default function Home() {
 
         <PendingCard
           items={snapshot.pending}
-          canManage={walletUnlocked}
+          canManage={walletUnlocked && snapshot.keyType !== "hash-ladder"}
           onSpeedUp={snapshot.speedUpTransaction}
           onCancel={snapshot.cancelTransaction}
         />

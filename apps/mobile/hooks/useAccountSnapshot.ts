@@ -19,6 +19,7 @@ import {
   readMinervaDevPQAccount,
   readMinervaDevPQRotateAuthorization,
   readMinervaDevPQTransferAuthorization,
+  readHashLadderStatus,
   requestMinervaDevnetFaucet,
   sendMinervaDevPQKeyRotation,
   sendMinervaDevPQTransfer,
@@ -44,6 +45,7 @@ import {
   rememberMinervaDevPQDeployment,
   requireUnlockedWalletProfile,
   rotateStoredMinervaDevPQKey,
+  isHashLadderProfile,
   type MinervaDevPQWalletProfile,
   type MinervaWalletPreview,
   type WalletBootState,
@@ -62,6 +64,16 @@ import {
 } from "@/lib/walletActivity";
 import { getSelectedChainId, setSelectedChainId, type SelectableChainId } from "@/lib/networkPreference";
 import { getActiveAccount, type WalletAccountRecord } from "@/lib/accounts";
+import {
+  HASH_LADDER_DEPLOY_REFUSAL,
+  HASH_LADDER_REPLACEMENT_REFUSAL,
+  MHL1_CAPACITY,
+  resumeHashLadderRotation,
+  rotateHashLadderAccount,
+  sendFromHashLadderAccount,
+  type HashLadderStatus,
+} from "@/lib/hashLadder";
+import { keccak256 } from "@/lib/dapp/hashing";
 import { onWalletChange } from "@/lib/walletEvents";
 import {
   addPendingTransaction,
@@ -115,6 +127,10 @@ interface SnapshotState {
   pqTxReceipt?: MinervaDevPQTransferReceipt;
   pqRotateError?: string;
   pqRotateReceipt?: MinervaDevPQRotationReceipt;
+  /** Key type of the active account ("mldsa65" for ML-DSA and watch-only accounts). */
+  keyType: "mldsa65" | "hash-ladder";
+  /** Hash-ladder accounts: live status of the current key (signatures left of 65,536). */
+  hashLadderStatus?: HashLadderStatus;
 }
 
 export interface SendPQTransferArgs {
@@ -217,6 +233,7 @@ function emptyState(chainId = MINERVA_DEFAULT_CHAIN_ID, preview?: MinervaWalletP
     deploymentLabel: preview ? "Counterfactual" : active?.kind === "watch" ? "Watch-only" : "No wallet",
     readinessLabel: preview ? "PQ Native Pending Deployment" : active?.kind === "watch" ? "Watch-only" : "No wallet",
     error,
+    keyType: active?.kind !== "watch" && preview?.keyType === "hash-ladder" ? "hash-ladder" : "mldsa65",
   };
 }
 
@@ -268,6 +285,30 @@ function buildLiveState(
     activity: [],
     pending: [],
     tokens: tokenForNative(snapshot, balanceNative),
+    keyType: !watch && preview?.keyType === "hash-ladder" ? "hash-ladder" : "mldsa65",
+  };
+}
+
+/**
+ * The PQ account view of a hash-ladder account, in the shape the screens already read (as the
+ * extension does). Its key is the 72-byte MHL-1 account key; there is no ML-DSA deployment key.
+ */
+function hashLadderPQAccount(chainId: number, status: HashLadderStatus, accountKey: Hex, latestBlock: bigint): MinervaDevPQAccount {
+  return {
+    ok: true,
+    chainId,
+    accountAddress: status.address,
+    deployed: status.deployed,
+    nonce: status.nonce.toString(),
+    balanceWei: "0",
+    balanceMrv: "0",
+    publicKey: accountKey,
+    publicKeyCommitment: keccak256(accountKey),
+    salt: MINERVA_ZERO_HASH,
+    nativeTransactionNonce: status.nonce.toString(),
+    signerMode: "PQ Native",
+    rawTransactionType: "MinervaPQTxV1",
+    latestBlock: latestBlock.toString(),
   };
 }
 
@@ -394,12 +435,15 @@ export function useAccountSnapshot() {
     try {
       const preview = await getWalletPreview(config.chainId);
       if (!preview) throw new Error("Create or restore a Minerva Account before requesting faucet funds.");
+      // A hash-ladder account is only funded: the faucet deploys ML-DSA accounts, and this one
+      // deploys itself at its first key rotation.
+      const hashLadder = preview.keyType === "hash-ladder";
       const faucetReceipt = await requestMinervaDevnetFaucet(
         preview.accountAddress,
         { chainId: config.chainId, faucetUrl: config.faucetUrl },
-        { publicKey: preview.deploymentPublicKey, salt: preview.deploymentSalt, deployAccount: true },
+        hashLadder ? undefined : { publicKey: preview.deploymentPublicKey, salt: preview.deploymentSalt, deployAccount: true },
       );
-      await rememberMinervaDevPQDeployment({
+      if (!hashLadder) await rememberMinervaDevPQDeployment({
         chainId: config.chainId,
         accountAddress: preview.accountAddress,
         deploymentPublicKey: preview.deploymentPublicKey,
@@ -450,6 +494,7 @@ export function useAccountSnapshot() {
     try {
       const preview = await getWalletPreview(config.chainId);
       if (!preview) throw new Error("Create or restore a Minerva Account before deploying.");
+      if (preview.keyType === "hash-ladder") throw new Error(HASH_LADDER_DEPLOY_REFUSAL);
       const deployReceipt = await deployMinervaDevPQAccount(deploymentRequestFromPreview(preview), {
         chainId: config.chainId,
         faucetUrl: config.faucetUrl,
@@ -506,6 +551,54 @@ export function useAccountSnapshot() {
       setState((current) => ({ ...current, pqTxStatus: "requesting", pqTxError: undefined }));
       try {
         const pqProfile = requireUnlockedWalletProfile(config.chainId);
+        if (isHashLadderProfile(pqProfile)) {
+          // One fee chosen by the wallet core, set once; the review's fee choice does not apply and
+          // nothing here retries, bumps or replaces a hash-based transaction.
+          const valueWei = BigInt(args.valueWei);
+          const data = args.data ?? "0x";
+          const sent = await sendFromHashLadderAccount({ chainId: config.chainId, rpcUrl: config.rpcUrl }, { to: args.target, valueWei, data });
+          const pqTxReceipt: MinervaDevPQTransferReceipt = {
+            ok: true,
+            accountAddress: sent.accountAddress,
+            target: args.target,
+            valueWei: valueWei.toString(),
+            data,
+            nonce: sent.nonce.toString(),
+            transactionHash: sent.transactionHash,
+            blockNumber: "",
+            status: "pending",
+            signerMode: "PQ Native",
+            rawTransactionType: "MinervaPQTxV1",
+          };
+          const valueLabel = `${formatBalanceWei(valueWei)} ${chainSymbol(config.chainId)}`;
+          const title = args.title ?? (data !== "0x" ? "Contract call" : `Sent ${valueLabel}`);
+          await recordWalletActivity(
+            { chainId: config.chainId, accountAddress: sent.accountAddress },
+            {
+              type: "send",
+              title,
+              detail: args.detail ?? `To ${args.target.slice(0, 6)}...${args.target.slice(-4)}`,
+              badge: "Pending",
+              hash: sent.transactionHash,
+              explorerUrl: explorerTxUrl(sent.transactionHash, config.chainId),
+              source: "local",
+              direction: "sent",
+              labels: ["Sent"],
+              from: sent.accountAddress,
+              to: args.target,
+              asset: args.asset ?? chainSymbol(config.chainId),
+              amountLabel: args.amountLabel ?? valueLabel,
+              fee: `${chainSymbol(config.chainId)} gas`,
+              security: "MHL-1 hash-based signature",
+              status: "pending",
+            },
+          );
+          // Deliberately not added to the pending queue: its speed-up and cancel would sign a
+          // second transaction at this nonce.
+          setState((current) => ({ ...current, pqTxStatus: "success", pqTxReceipt }));
+          setReloadKey((key) => key + 1);
+          return pqTxReceipt;
+        }
         const pqAccount = await readMinervaDevPQAccount(
           {
             publicKey: pqProfile.deploymentPublicKey,
@@ -593,6 +686,7 @@ export function useAccountSnapshot() {
   const speedUpTransaction = useCallback(
     async (hash: Hex) => {
       const pqProfile = requireUnlockedWalletProfile(config.chainId);
+      if (pqProfile.keyType === "hash-ladder") throw new Error(HASH_LADDER_REPLACEMENT_REFUSAL);
       const context = { chainId: config.chainId, accountAddress: pqProfile.accountAddress! };
       const item = (await listPendingTransactions(context)).find((entry) => entry.hash.toLowerCase() === hash.toLowerCase());
       if (!item) throw new Error("Pending transaction not found.");
@@ -638,6 +732,7 @@ export function useAccountSnapshot() {
   const cancelTransaction = useCallback(
     async (hash: Hex) => {
       const pqProfile = requireUnlockedWalletProfile(config.chainId);
+      if (pqProfile.keyType === "hash-ladder") throw new Error(HASH_LADDER_REPLACEMENT_REFUSAL);
       const context = { chainId: config.chainId, accountAddress: pqProfile.accountAddress! };
       const item = (await listPendingTransactions(context)).find((entry) => entry.hash.toLowerCase() === hash.toLowerCase());
       if (!item) throw new Error("Pending transaction not found.");
@@ -722,6 +817,51 @@ export function useAccountSnapshot() {
     setState((current) => ({ ...current, pqRotateStatus: "requesting", pqRotateError: undefined }));
     try {
       const pqProfile = requireUnlockedWalletProfile(config.chainId);
+      if (isHashLadderProfile(pqProfile)) {
+        const rotated = await rotateHashLadderAccount({ chainId: config.chainId, rpcUrl: config.rpcUrl });
+        const nextProfile = rotated.state === "confirmed" ? rotated.profile : pqProfile;
+        const newAccountKey = isHashLadderProfile(nextProfile) ? nextProfile.hashLadder.accountKey : pqProfile.hashLadder.accountKey;
+        const pqRotateReceipt: MinervaDevPQRotationReceipt = {
+          ok: true,
+          accountAddress: pqProfile.accountAddress,
+          newPublicKey: newAccountKey,
+          newPublicKeyCommitment: keccak256(newAccountKey),
+          nonce: "",
+          transactionHash: rotated.transactionHash,
+          blockNumber: "",
+          status: rotated.state === "confirmed" ? "success" : "pending",
+          signerMode: "PQ Native",
+          rawTransactionType: "MinervaPQTxV1",
+        };
+        await recordWalletActivity(
+          { chainId: config.chainId, accountAddress: pqProfile.accountAddress },
+          {
+            type: "security",
+            title: "Hash-based key rotated",
+            detail:
+              rotated.state === "confirmed"
+                ? `Key v${nextProfile.keyVersion} active, ${MHL1_CAPACITY.toLocaleString("en-US")} signatures`
+                : "Rotation pending; the new key takes over once it confirms",
+            badge: "PQ Native",
+            hash: rotated.transactionHash,
+            explorerUrl: explorerTxUrl(rotated.transactionHash, config.chainId),
+            source: "local",
+            direction: "unknown",
+            labels: ["Hash-based key rotated"],
+            security: "MHL-1 hash-based rotation",
+            status: rotated.state === "confirmed" ? "success" : "pending",
+          },
+        );
+        setState((current) => ({
+          ...current,
+          pqRotateStatus: "success",
+          pqRotateReceipt,
+          pqProfile: nextProfile,
+          pqCurrentPublicKeyCommitment: rotated.state === "confirmed" ? pqRotateReceipt.newPublicKeyCommitment : current.pqCurrentPublicKeyCommitment,
+        }));
+        setReloadKey((key) => key + 1);
+        return pqRotateReceipt;
+      }
       const pqAccount = await readMinervaDevPQAccount(
         {
           publicKey: pqProfile.deploymentPublicKey,
@@ -816,6 +956,36 @@ export function useAccountSnapshot() {
       const configuredAddress = explicitConfiguredAccountAddress();
       const address = preview?.accountAddress ?? configuredAddress;
       if (!address) throw new Error("No Minerva Account profile found. Create or restore a wallet first.");
+
+      if (preview?.keyType === "hash-ladder") {
+        const hashConfig = { chainId: config.chainId, rpcUrl: config.rpcUrl };
+        // Adopts the key of a rotation that was mined after the app stopped waiting for it.
+        if (isHashLadderProfile(getUnlockedWalletProfile(config.chainId))) {
+          await resumeHashLadderRotation(hashConfig).catch(() => false);
+        }
+        const hlProfile = getUnlockedWalletProfile(config.chainId);
+        const hlPreview = (await getWalletPreview(config.chainId).catch(() => undefined)) ?? preview;
+        const accountKey = isHashLadderProfile(hlProfile) ? hlProfile.hashLadder.accountKey : hlPreview.hashLadderAccountKey;
+        const snapshot = await readAccountSnapshot(address, hashConfig);
+        const hashLadderStatus = accountKey ? await readHashLadderStatus(hashConfig, address, accountKey).catch(() => undefined) : undefined;
+        const pqAccount = hashLadderStatus && accountKey ? hashLadderPQAccount(config.chainId, hashLadderStatus, accountKey, snapshot.latestBlock) : undefined;
+        const nextState = buildLiveState(snapshot, hlPreview, pqAccount, hlProfile, active);
+        const context = { chainId: config.chainId, accountAddress: address };
+        const [localActivity, indexedActivity] = await Promise.all([
+          readWalletActivity(context),
+          readMinervaAccountActivity(address, { chainId: config.chainId, indexerUrl: config.indexerUrl })
+            .then((indexed) => indexedActivityItems(context, indexed))
+            .catch(() => []),
+        ]);
+        return {
+          ...nextState,
+          walletStatus: bootState.status === "read-only-ready" && hlProfile ? "unlocked" : nextState.walletStatus,
+          activity: mergeWalletActivity(localActivity, indexedActivity),
+          // Hash-ladder sends never enter the pending queue (no speed-up or cancel).
+          pending: [],
+          hashLadderStatus,
+        };
+      }
 
       const pqProfile = getUnlockedWalletProfile(config.chainId);
       const pqAccount =

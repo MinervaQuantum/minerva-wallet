@@ -22,6 +22,8 @@ export interface DappWalletContext {
   activeAddress?: Hex;
   walletStatus: DappWalletStatus;
   isWatchOnly: boolean;
+  /** Key type of the active account; hash-based accounts refuse message signing. */
+  keyType?: "mldsa65" | "hash-ladder";
   /** Switches the wallet's selected chain (persisted; screens reload through wallet events). */
   setChain: (chainId: number) => Promise<void>;
 }
@@ -67,13 +69,15 @@ export async function readDappWalletContext(): Promise<DappWalletContext> {
   const address = active ? await accountAddress(active).catch(() => undefined) : undefined;
 
   let walletStatus: DappWalletStatus;
+  let keyType: DappWalletContext["keyType"] = "mldsa65";
   if (active?.kind === "watch") {
     walletStatus = "watch-only";
   } else {
     const boot = await getWalletBootStateForAnyChain(chainId).catch(() => ({ status: "error" as const }));
     walletStatus = boot.status === "read-only-ready" && getUnlockedWalletProfile(chainId) ? "unlocked" : boot.status;
+    if ("preview" in boot && boot.preview?.keyType === "hash-ladder") keyType = "hash-ladder";
   }
 
   const setChain = published?.setChain ?? switchSelectedChain;
-  return { chainId, rpcUrl, activeAddress: address, walletStatus, isWatchOnly: walletStatus === "watch-only", setChain };
+  return { chainId, rpcUrl, activeAddress: address, walletStatus, isWatchOnly: walletStatus === "watch-only", keyType, setChain };
 }
