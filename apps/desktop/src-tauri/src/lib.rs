@@ -145,11 +145,49 @@ fn vault_delete(key: String) -> Result<(), String> {
     }
 }
 
+/// Saves `contents` to a file the user picks in the system save dialog. Returns false when the
+/// dialog is cancelled. Used for the Recovery Kit export: the Linux and Windows webviews have no
+/// Web Share API, so the shared web build cannot hand the backup to the OS any other way. The file
+/// is created owner-only on Unix; its contents are already passcode-encrypted.
+#[tauri::command]
+async fn save_text_file(app: tauri::AppHandle, file_name: String, contents: String) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let mut dialog = app.dialog().file().set_file_name(&file_name);
+    if file_name.ends_with(".json") {
+        dialog = dialog.add_filter("JSON", &["json"]);
+    }
+    let Some(picked) = dialog.blocking_save_file() else {
+        return Ok(false);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+
+    #[cfg(unix)]
+    {
+        use std::io::Write as _;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|e| e.to_string())?;
+        file.write_all(contents.as_bytes()).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(unix))]
+    fs::write(&path, contents.as_bytes()).map_err(|e| e.to_string())?;
+
+    Ok(true)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
-        .invoke_handler(tauri::generate_handler![vault_get, vault_set, vault_delete])
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![vault_get, vault_set, vault_delete, save_text_file])
         .run(tauri::generate_context!())
         .expect("error while running Minerva Wallet desktop");
 }

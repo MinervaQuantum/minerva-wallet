@@ -18,6 +18,7 @@ interface Props {
  *  mv-mist value/detail, chevron in mv-mist. */
 export function Row({ label, value, detail, trailing, onPress, showChevron = true, last = false }: Props) {
   const border = last ? "" : "border-b border-mv-line";
+  // Rows sit inside a filled Card; the hairline is the only divider.
   const content = (
     <View className={`flex-row items-center justify-between min-h-row-min py-3 ${border}`}>
       <View className="flex-1 pr-3">

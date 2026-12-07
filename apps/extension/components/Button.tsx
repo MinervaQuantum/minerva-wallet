@@ -1,5 +1,4 @@
-import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
-import { colors } from "@minerva/ui-tokens";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 type Variant = "primary" | "secondary" | "tertiary" | "danger";
 
@@ -9,28 +8,21 @@ interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: "default" | "block";
 }
 
-/** Source: Minerva Network — bone-filled primary, outlined secondary,
- *  transparent tertiary, crit-outlined danger. Pill, h-12. */
+/** Bold direction: gold primary with dark ink, raised secondary, quiet tertiary,
+ *  coral-tinted danger. No outlines; 48px tall, 16px corners. */
 const containerClass: Record<Variant, string> = {
-  primary: "bg-mv-bone text-mv-black hover:bg-mv-bone/90",
-  secondary: "bg-transparent border border-mv-line-strong text-mv-bone hover:bg-mv-panel",
+  primary: "bg-mv-accent text-mv-accent-ink hover:brightness-95 active:brightness-90",
+  secondary: "bg-mv-raised text-mv-bone hover:brightness-110",
   tertiary: "bg-transparent text-mv-mist hover:text-mv-bone",
-  danger: "bg-transparent border border-crit text-crit hover:bg-crit/10",
+  danger: "bg-crit/15 text-crit hover:bg-crit/25",
 };
 
-const textColor: Record<Variant, CSSProperties["color"]> = {
-  primary: colors.background,
-  secondary: colors.text,
-  tertiary: colors.textMuted,
-  danger: colors.crit,
-};
-
-export function Button({ children, variant = "primary", size = "default", className = "", style, ...rest }: Props) {
+export function Button({ children, variant = "primary", size = "default", className = "", type = "button", ...rest }: Props) {
   const widthClass = size === "block" ? "w-full" : "";
   return (
     <button
-      className={`h-12 rounded-pill px-8 font-medium transition-colors disabled:opacity-40 ${containerClass[variant]} ${widthClass} ${className}`}
-      style={{ color: textColor[variant], ...style }}
+      type={type}
+      className={`inline-flex items-center justify-center gap-2 h-12 min-h-[40px] rounded-[16px] px-6 text-sm font-bold transition disabled:opacity-40 disabled:cursor-not-allowed ${containerClass[variant]} ${widthClass} ${className}`}
       {...rest}
     >
       {children}

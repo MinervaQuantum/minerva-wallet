@@ -1,25 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { router, useFocusEffect, type Href } from "expo-router";
-import { Check, Eye, Plus } from "lucide-react-native";
+import { Check, Plus } from "lucide-react-native";
 import type { Hex } from "@minerva/core";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
 import { Text } from "@/components/Text";
-import { Card } from "@/components/Card";
 import { Badge } from "@/components/Badge";
-import { Button } from "@/components/Button";
 import { WarningCard } from "@/components/WarningCard";
+import { AccountAvatar } from "@/components/bold/settings/AccountCard";
+import { ActionButton } from "@/components/bold/settings/ActionButton";
 import { useAccountSnapshot } from "@/hooks/useAccountSnapshot";
-import { accountAddress, listAccounts, setActiveAccount, type WalletAccountRecord } from "@/lib/accounts";
+import { accountAddress, accountKeyType, listAccounts, setActiveAccount, type WalletAccountRecord } from "@/lib/accounts";
+import type { MinervaKeyType } from "@/lib/pqDevWallet";
 import { onWalletChange } from "@/lib/walletEvents";
 import { colors } from "@minerva/ui-tokens";
 
 interface Row extends WalletAccountRecord {
   resolvedAddress?: Hex;
+  keyType?: MinervaKeyType;
 }
 
-/** Every account in the keyring: ML-DSA accounts in their own slots plus watch-only addresses. */
+/** Every account in the keyring: ML-DSA and hash-based accounts in their own slots, plus watch-only addresses. */
 export default function Accounts() {
   const snapshot = useAccountSnapshot();
   const [rows, setRows] = useState<Row[]>([]);
@@ -29,7 +31,13 @@ export default function Accounts() {
 
   const load = useCallback(async () => {
     const accounts = await listAccounts({ includeHidden: true });
-    const resolved = await Promise.all(accounts.map(async (a) => ({ ...a, resolvedAddress: await accountAddress(a) })));
+    const resolved = await Promise.all(
+      accounts.map(async (a) => ({
+        ...a,
+        resolvedAddress: await accountAddress(a),
+        keyType: await accountKeyType(a).catch(() => undefined),
+      })),
+    );
     setRows(resolved);
   }, []);
 
@@ -63,51 +71,70 @@ export default function Accounts() {
 
       <View className="gap-5">
         <Text variant="body" muted>
-          Accounts share one passcode. Each ML-DSA account has its own key and address; watch-only
-          addresses show balances and activity but cannot sign.
+          All accounts share one passcode. Each key-backed account has its own key and address. Watch-only accounts show
+          balances and activity but cannot sign.
         </Text>
 
         {error ? <WarningCard severity="review" title="Account switch failed" detail={error} /> : null}
 
-        <View className="gap-3">
+        <View className="gap-2.5">
           {visible.map((row) => {
             const active = row.id === activeId;
             const address = row.resolvedAddress;
+            const kind = row.kind === "watch" ? "watch" : row.keyType === "hash-ladder" ? "hash-ladder" : "mldsa65";
             return (
-              <Pressable key={row.id} onPress={() => switchTo(row.id)} disabled={switching !== undefined}>
-                <Card className={active ? "border-mv-line-strong" : undefined}>
-                  <View className="flex-row items-center gap-3">
-                    <View className="w-9 h-9 rounded-pill border border-mv-line items-center justify-center bg-mv-ink">
-                      {active ? <Check size={16} color={colors.text} /> : row.kind === "watch" ? <Eye size={16} color={colors.textMuted} /> : null}
-                    </View>
-                    <View className="flex-1">
-                      <View className="flex-row items-center gap-2">
-                        <Text variant="body-lg" weight="semibold" numberOfLines={1} className="flex-shrink">
-                          {row.label}
-                        </Text>
+              <Pressable
+                key={row.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={active ? `${row.label}, active account` : `Switch to ${row.label}`}
+                onPress={() => switchTo(row.id)}
+                disabled={switching !== undefined}
+                className={`bg-mv-panel rounded-lg p-3 border-2 ${active ? "border-mv-accent" : "border-transparent active:bg-mv-raised"}`}
+              >
+                <View className="flex-row items-center gap-3">
+                  <View>
+                    <AccountAvatar kind={kind} size={46} />
+                    {active ? (
+                      <View
+                        className="absolute items-center justify-center rounded-pill"
+                        style={{ right: -4, bottom: -4, width: 20, height: 20, backgroundColor: colors.accent, borderWidth: 2, borderColor: colors.panel }}
+                      >
+                        <Check size={11} color={colors.accentInk} strokeWidth={3.4} />
+                      </View>
+                    ) : null}
+                  </View>
+                  <View className="flex-1 gap-0.5">
+                    <Text variant="body-lg" weight="bold" numberOfLines={1}>
+                      {row.label}
+                    </Text>
+                    <Text variant="caption" muted>
+                      {address ? `${address.slice(0, 8)}…${address.slice(-6)}` : "Address unavailable"}
+                    </Text>
+                    {active ? (
+                      <Text variant="caption" weight="bold" style={{ color: colors.accent }}>
+                        {snapshot.status === "loading" ? "Loading balance…" : `${snapshot.balanceLabel} · ${snapshot.chainName}`}
+                      </Text>
+                    ) : null}
+                    {row.kind === "watch" || row.hidden || kind === "hash-ladder" ? (
+                      <View className="flex-row flex-wrap gap-1.5 mt-1">
+                        {kind === "hash-ladder" ? <Badge label="Hash-based" color="positive" /> : null}
                         {row.kind === "watch" ? <Badge label="Watch-only" /> : null}
                         {row.hidden ? <Badge label="Hidden" /> : null}
                       </View>
-                      <Text variant="caption" muted className="mt-0.5">
-                        {address ? `${address.slice(0, 8)}…${address.slice(-6)}` : "Address unavailable"}
-                      </Text>
-                      {active ? (
-                        <Text variant="caption" muted className="mt-1">
-                          {snapshot.status === "loading" ? "Loading balance…" : `${snapshot.balanceLabel} · ${snapshot.chainName}`}
-                        </Text>
-                      ) : null}
-                    </View>
-                    <Pressable
-                      hitSlop={8}
-                      onPress={() => router.push({ pathname: "/account-detail", params: { id: row.id } } as Href)}
-                      className="h-9 rounded-pill border border-mv-line px-3 items-center justify-center"
-                    >
-                      <Text variant="caption" weight="medium">
-                        {switching === row.id ? "…" : "Manage"}
-                      </Text>
-                    </Pressable>
+                    ) : null}
                   </View>
-                </Card>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Manage ${row.label}`}
+                    onPress={() => router.push({ pathname: "/account-detail", params: { id: row.id } } as Href)}
+                    className="h-11 px-3.5 rounded-md bg-mv-raised items-center justify-center active:opacity-70"
+                  >
+                    <Text variant="body" weight="bold">
+                      {switching === row.id ? "…" : "Manage"}
+                    </Text>
+                  </Pressable>
+                </View>
               </Pressable>
             );
           })}
@@ -117,19 +144,14 @@ export default function Accounts() {
           <WarningCard severity="info" title="No accounts yet" detail="Create a wallet from onboarding, then add more accounts here." />
         ) : null}
 
-        <View className="flex-row gap-3">
-          <Button className="flex-1" onPress={() => router.push("/add-account" as Href)}>
-            <View className="flex-row items-center gap-2">
-              <Plus size={16} color={colors.background} />
-              <Text variant="body-lg" weight="medium" style={{ color: colors.background }}>
-                Add account
-              </Text>
-            </View>
-          </Button>
+        <View className="gap-2.5">
+          <ActionButton label="Add account" Icon={Plus} onPress={() => router.push("/add-account" as Href)} />
           {hiddenCount > 0 ? (
-            <Button variant="secondary" className="flex-1" onPress={() => setShowHidden((v) => !v)}>
-              {showHidden ? "Hide hidden" : `Show hidden (${hiddenCount})`}
-            </Button>
+            <ActionButton
+              variant="secondary"
+              label={showHidden ? "Hide hidden accounts" : `Show hidden (${hiddenCount})`}
+              onPress={() => setShowHidden((v) => !v)}
+            />
           ) : null}
         </View>
       </View>

@@ -7,11 +7,11 @@ interface Props extends ViewProps {
   hero?: boolean;
 }
 
-/** Source: Minerva Network — mv-panel surface with mv-line 1px hairline. Flat (no shadow). */
+/** Bold direction: a filled card surface, no hairline; rounded 20 (hero: 28). */
 export function Card({ children, hero = false, className, ...rest }: Props) {
   const base = hero
-    ? "bg-mv-panel rounded-xl border border-mv-line-strong p-5"
-    : "bg-mv-panel rounded-lg border border-mv-line p-4";
+    ? "bg-mv-panel rounded-xxl p-5"
+    : "bg-mv-panel rounded-lg p-4";
   return (
     <View className={`${base} ${className ?? ""}`} {...rest}>
       {children}

@@ -47,7 +47,7 @@ export function Settings() {
   return (
     <div className="space-y-4 max-w-xl">
       <header>
-        <h2 className="text-2xl font-bold">Settings</h2>
+        <h2 className="font-display text-2xl font-bold">Settings</h2>
         <p className="text-sm text-text-muted mt-1">Session and security preferences for this browser.</p>
       </header>
 
@@ -67,10 +67,10 @@ export function Settings() {
               <button
                 key={option.minutes}
                 onClick={() => void update(option.minutes)}
-                className={`h-10 rounded-md border px-3 text-sm transition-colors ${
+                className={`h-10 rounded-[12px] px-3 text-sm font-bold transition-colors ${
                   active
-                    ? "border-mv-bone bg-mv-bone text-mv-black"
-                    : "border-mv-line bg-mv-black text-mv-bone hover:border-mv-line-strong"
+                    ? "bg-mv-accent text-mv-accent-ink"
+                    : "bg-mv-raised text-mv-bone hover:brightness-110"
                 }`}
               >
                 {option.label}

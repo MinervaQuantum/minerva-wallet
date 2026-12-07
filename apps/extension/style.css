@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -9,8 +9,9 @@
 
 html,
 body {
-  background: #06071a;
-  color: #e1e5fb;
+  margin: 0;
+  background: #0f0d16;
+  color: #f6f3ff;
   font-family: "Inter", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -22,11 +23,17 @@ button {
 }
 
 ::selection {
-  background: #e1e5fb;
-  color: #06071a;
+  background: #f2c14e;
+  color: #1a1408;
 }
 
 :focus-visible {
-  outline: 1px solid #ffffff;
+  outline: 2px solid #f2c14e;
   outline-offset: 2px;
+}
+
+/* Thin, quiet scrollbars inside the 360 × 600 popup. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2a2536 transparent;
 }

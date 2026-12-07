@@ -1,5 +1,6 @@
 import { AlertTriangle, Info, ShieldAlert } from "lucide-react";
 import type { WarningSeverity } from "@minerva/core";
+import { IconTile, type TileTone } from "./IconTile";
 
 interface Props {
   severity: WarningSeverity;
@@ -7,32 +8,32 @@ interface Props {
   detail?: string;
 }
 
-const accentClass: Record<WarningSeverity, string> = {
-  info: "bg-mv-line-strong",
-  review: "bg-warn",
-  warning: "bg-warn",
-  critical: "bg-crit",
+const surfaceClass: Record<WarningSeverity, string> = {
+  info: "bg-mv-panel",
+  review: "bg-mv-accent/10",
+  warning: "bg-warn/10",
+  critical: "bg-crit/10",
 };
 
-const iconClass: Record<WarningSeverity, string> = {
-  info: "text-mv-mist",
-  review: "text-warn",
-  warning: "text-warn",
-  critical: "text-crit",
+const tone: Record<WarningSeverity, TileTone> = {
+  info: "violet",
+  review: "accent",
+  warning: "warn",
+  critical: "crit",
 };
 
-/** Source: Minerva Network — mv-panel surface with a 2px left accent. */
+/** A tinted notice with an icon tile; the tint carries the severity. */
 export function WarningCard({ severity, title, detail }: Props) {
   const Icon = severity === "info" ? Info : severity === "critical" ? ShieldAlert : AlertTriangle;
   return (
-    <div className="flex rounded-md overflow-hidden bg-mv-panel border border-mv-line">
-      <div className={`w-1 ${accentClass[severity]}`} />
-      <div className="flex gap-3 p-4 flex-1">
-        <Icon size={20} className={`shrink-0 ${iconClass[severity]}`} />
-        <div className="flex-1">
-          <div className="text-sm font-semibold text-mv-bone">{title}</div>
-          {detail ? <div className="text-xs text-mv-mist mt-1">{detail}</div> : null}
-        </div>
+    <div
+      role={severity === "critical" || severity === "warning" ? "alert" : undefined}
+      className={`flex gap-3 rounded-[18px] p-3 ${surfaceClass[severity]}`}
+    >
+      <IconTile Icon={Icon} tone={tone[severity]} size={32} />
+      <div className="min-w-0 flex-1 pt-0.5">
+        <div className="text-sm font-bold text-mv-bone">{title}</div>
+        {detail ? <div className="text-xs leading-relaxed text-mv-mist mt-0.5 break-words">{detail}</div> : null}
       </div>
     </div>
   );

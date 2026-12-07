@@ -1,21 +1,19 @@
 import { View } from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
-import { ArrowDownLeft, ArrowUpRight, ShieldCheck, Repeat, ArrowLeftRight, type LucideIcon } from "lucide-react-native";
+import { ArrowDownLeft, ArrowUpRight, Coins, Fuel, Hash, ShieldCheck } from "lucide-react-native";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
 import { Text } from "@/components/Text";
-import { Card } from "@/components/Card";
 import { Badge } from "@/components/Badge";
-import { Row } from "@/components/Row";
 import { WarningCard } from "@/components/WarningCard";
 import { Button } from "@/components/Button";
+import { IconTile } from "@/components/bold/IconTile";
+import { InfoRow } from "@/components/bold/activity/InfoRow";
+import { activityAmount, activityIcon, activityTone, fullTime, statusBadge, type AnyActivity } from "@/components/bold/activity/activityStyle";
 import { explorerTxUrl, openExternalUrl } from "@/lib/externalActions";
-import { colors } from "@minerva/ui-tokens";
-import type { ActivityItem } from "@/lib/runtimeTypes";
 import { useAccountSnapshot } from "@/hooks/useAccountSnapshot";
-import type { WalletActivityItem } from "@/lib/walletActivity";
 
-type ActivityDetailItem = (ActivityItem | WalletActivityItem) & {
+type ActivityDetailItem = AnyActivity & {
   hash?: string;
   displayHash?: string;
   from?: string;
@@ -25,14 +23,6 @@ type ActivityDetailItem = (ActivityItem | WalletActivityItem) & {
   amountLabel?: string;
   chainId?: number;
   explorerUrl?: string;
-};
-
-const iconFor: Record<ActivityItem["type"], LucideIcon> = {
-  send: ArrowUpRight,
-  receive: ArrowDownLeft,
-  swap: ArrowLeftRight,
-  bridge: Repeat,
-  security: ShieldCheck,
 };
 
 /** Real activity detail — resolves the item from live recorded wallet
@@ -47,71 +37,83 @@ export default function ActivityDetail() {
     return (
       <PageContainer>
         <PageHeader title="Activity" showBack centerTitle />
-        <View className="gap-5">
+        <View className="gap-4">
           <WarningCard
             severity="info"
             title="Activity not found"
             detail="This entry isn't in the local or indexed activity feed. Open it from the Activity tab to see live details."
           />
-          <View className="items-center">
-            <Button variant="secondary" onPress={() => router.replace("/(tabs)/activity")}>
-              Go to Activity
-            </Button>
-          </View>
+          <Button size="block" variant="secondary" onPress={() => router.replace("/(tabs)/activity")}>
+            Go to Activity
+          </Button>
         </View>
       </PageContainer>
     );
   }
 
-  const Icon = iconFor[item.type];
   const isSecurity = item.type === "security";
   const hash = item.hash;
   const displayHash = item.displayHash ?? (hash ? `${hash.slice(0, 6)}…${hash.slice(-4)}` : "—");
+  const amount = activityAmount(item);
+  const status = statusBadge(item);
+  // The item's own badge ("Faucet", "PQ Native", …) adds to the status unless it repeats it.
+  const extraBadge = item.badge && item.badge !== status?.label && !(status && ["Pending", "Failed"].includes(item.badge)) ? item.badge : undefined;
 
   return (
     <PageContainer>
       <PageHeader title="Activity" showBack centerTitle />
 
-      <View className="gap-5">
-        <View className="items-center gap-3">
-          <View className="w-16 h-16 rounded-pill bg-mv-panel border border-mv-line items-center justify-center">
-            <Icon size={28} color={colors.text} />
-          </View>
-          <Text variant="title" weight="semibold" className="text-center">
+      <View className="gap-4">
+        <View className="bg-mv-panel rounded-xxl items-center px-4 pt-6 pb-5 gap-2">
+          <IconTile Icon={activityIcon[item.type]} tone={activityTone[item.type]} size={60} />
+          <Text variant="body-lg" weight="bold" className="text-center mt-1">
             {item.title}
           </Text>
+          {amount ? (
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              className="font-display text-center"
+              style={{ color: amount.color, fontSize: 38, lineHeight: 46, letterSpacing: -1, fontWeight: "700" }}
+            >
+              {amount.text}
+            </Text>
+          ) : null}
           <Text variant="caption" muted>
-            {item.timestamp}
+            {fullTime(item)}
           </Text>
-          {item.badge ? <Badge label={item.badge} /> : null}
+          {status || extraBadge ? (
+            <View className="flex-row gap-1.5 mt-1">
+              {status ? <Badge label={status.label} color={status.color} /> : null}
+              {extraBadge ? <Badge label={extraBadge} /> : null}
+            </View>
+          ) : null}
         </View>
 
-        <Card>
-          <Row label="From" value={item.from ?? "Minerva Account"} showChevron={false} />
-          <Row label="To" value={item.to ?? "Minerva Account"} showChevron={false} />
-          <Row label="Asset" value={item.amountLabel ?? item.detail} showChevron={false} />
-          <Row label="Network fee" value={item.fee ?? (hash ? "MRV gas" : "—")} showChevron={false} />
-          <Row label="Security" value={item.security ?? item.badge ?? "Account validation"} showChevron={false} />
-          <Row label="Hash" value={displayHash} showChevron={false} last />
-        </Card>
+        <View className="bg-mv-panel rounded-lg px-3.5 py-2">
+          <InfoRow Icon={ArrowUpRight} label="From" value={item.from ?? "Minerva Account"} middle />
+          <InfoRow Icon={ArrowDownLeft} label="To" value={item.to ?? "Minerva Account"} middle />
+          <InfoRow Icon={Coins} label="Asset" value={item.amountLabel ?? item.detail} />
+          <InfoRow Icon={Fuel} label="Network fee" value={item.fee ?? (hash ? "MRV gas" : "—")} />
+          <InfoRow Icon={ShieldCheck} label="Security" value={item.security ?? item.badge ?? "Account validation"} />
+          <InfoRow Icon={Hash} label="Hash" value={displayHash} />
+        </View>
 
         {isSecurity ? (
           <WarningCard
             severity="info"
             title="Account update"
-            detail="This event changed your account configuration. No transaction left your wallet."
+            detail="This event changed your account settings. Nothing left your wallet."
           />
         ) : null}
 
         {hash ? (
-          <View className="items-center">
-            <Button
-              variant="secondary"
-              onPress={() => openExternalUrl(item.explorerUrl ?? explorerTxUrl(hash, item.chainId ?? snapshot.account.chainId))}
-            >
-              View on explorer
-            </Button>
-          </View>
+          <Button
+            size="block"
+            onPress={() => openExternalUrl(item.explorerUrl ?? explorerTxUrl(hash, item.chainId ?? snapshot.account.chainId))}
+          >
+            View on explorer
+          </Button>
         ) : null}
       </View>
     </PageContainer>

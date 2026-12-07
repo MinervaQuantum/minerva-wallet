@@ -2,6 +2,7 @@ import "./style.css";
 import { useEffect, useState } from "react";
 import { Wallet, AppWindow, Code2, Smartphone, Settings as SettingsIcon, type LucideIcon } from "lucide-react";
 import { WalletShell } from "./components/WalletShell";
+import { MINERVA_HEAD_SRC } from "./components/brand";
 import { ConnectedApps } from "./options/ConnectedApps";
 import { DeveloperMode } from "./options/DeveloperMode";
 import { DeviceKey } from "./options/DeviceKey";
@@ -41,17 +42,21 @@ export default function Options() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-text font-sans flex">
-      <aside className="w-60 border-r border-divider p-4 space-y-1 sticky top-0 self-start">
-        <div className="px-2 py-3 text-lg font-bold">Minerva</div>
+    <div className="min-h-screen bg-mv-black text-mv-bone font-sans flex">
+      <aside className="w-60 p-4 space-y-1 sticky top-0 self-start">
+        <div className="flex items-center gap-2.5 px-2 py-3">
+          <img src={MINERVA_HEAD_SRC} alt="" className="w-9 h-9 rounded-[12px]" />
+          <span className="font-display text-xl font-bold">Minerva</span>
+        </div>
         {NAV.map(({ page: p, label, Icon }) => {
           const active = page === p;
           return (
             <button
               key={p}
               onClick={() => navigate(p)}
-              className={`w-full flex items-center gap-2 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-                active ? "bg-surface text-text" : "text-text-muted hover:bg-surface hover:text-text"
+              aria-current={active ? "page" : undefined}
+              className={`w-full flex items-center gap-2.5 px-3 min-h-[44px] rounded-[14px] text-sm font-bold transition-colors ${
+                active ? "bg-mv-accent text-mv-accent-ink" : "text-mv-mist hover:bg-mv-panel hover:text-mv-bone"
               }`}
             >
               <Icon size={16} />
@@ -63,8 +68,8 @@ export default function Options() {
 
       <main className="flex-1 max-w-3xl p-8">
         {page === "wallet" ? (
-          <div className="max-w-md">
-            <WalletShell />
+          <div className="max-w-[420px] rounded-[28px] bg-mv-black overflow-hidden">
+            <WalletShell layout="tab" />
           </div>
         ) : null}
         {page === "connected-apps" ? <ConnectedApps /> : null}

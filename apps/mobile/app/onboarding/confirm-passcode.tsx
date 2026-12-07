@@ -11,9 +11,9 @@ export default function ConfirmPasscode() {
 
   return (
     <View className="flex-1 items-center justify-center bg-mv-black gap-3 px-8">
-      <ActivityIndicator color={colors.text} />
-      <Text variant="body" muted className="text-center">
-        Opening secure account creation…
+      <ActivityIndicator color={colors.accent} />
+      <Text variant="body" weight="semibold" muted className="text-center">
+        Opening account setup…
       </Text>
     </View>
   );

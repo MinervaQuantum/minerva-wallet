@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { ChevronRight, Sparkles } from "lucide-react";
 import { checkForUpdate, type UpdateCheck } from "@minerva/core";
+import { IconTile } from "./IconTile";
 
 function installedVersion(): string {
   try {
@@ -31,9 +33,16 @@ export function UpdateNotice() {
       href={result.manifest.baseUrl}
       target="_blank"
       rel="noreferrer noopener"
-      className="block rounded-md border border-mv-line bg-mv-panel px-3 py-2 text-xs text-mv-bone hover:border-mv-bone"
+      className="flex items-center gap-3 rounded-[18px] bg-mv-accent/10 p-3 text-mv-bone hover:bg-mv-accent/15"
     >
-      Minerva Wallet {result.latest} is available (installed {result.current}). Downloads are signed with ML-DSA-65.
+      <IconTile Icon={Sparkles} tone="accent" size={32} />
+      <span className="flex-1 min-w-0">
+        <span className="block text-sm font-bold">Minerva Wallet {result.latest} is available</span>
+        <span className="block text-xs text-mv-mist">
+          You have {result.current}. Downloads are signed with ML-DSA-65.
+        </span>
+      </span>
+      <ChevronRight size={16} className="text-mv-mist shrink-0" />
     </a>
   );
 }

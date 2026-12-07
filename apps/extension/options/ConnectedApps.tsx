@@ -95,7 +95,7 @@ export function ConnectedApps() {
   return (
     <div className="space-y-4">
       <header>
-        <h2 className="text-2xl font-bold">Connected apps</h2>
+        <h2 className="font-display text-2xl font-bold">Connected apps</h2>
         <p className="text-sm text-text-muted mt-1">
           Every site that may see one of your accounts. A site only ever sees the active account, and only when that
           account is connected to it.
@@ -147,7 +147,7 @@ export function ConnectedApps() {
                   return (
                     <div
                       key={id}
-                      className="flex items-center justify-between gap-3 rounded-md border border-mv-line bg-mv-black px-3 py-2"
+                      className="flex items-center justify-between gap-3 rounded-[14px] bg-mv-raised px-3 py-2"
                     >
                       <div className="min-w-0">
                         <div className="text-sm text-mv-bone truncate">
@@ -158,7 +158,7 @@ export function ConnectedApps() {
                         <div className="text-xs font-mono text-mv-mist">{shorten(account?.address)}</div>
                       </div>
                       <button
-                        className="text-xs text-crit hover:underline disabled:opacity-40"
+                        className="min-h-[36px] px-2 rounded-[10px] text-xs font-bold text-crit hover:bg-crit/15 disabled:opacity-40"
                         disabled={busy}
                         onClick={() => revokeAccount(c.origin, id)}
                       >

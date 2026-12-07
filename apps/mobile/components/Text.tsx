@@ -18,7 +18,7 @@ const variantClass: Record<Variant, string> = {
   "body-lg": "text-body-lg",
   body: "text-body",
   caption: "text-caption",
-  label: "text-caption font-mono uppercase",
+  label: "text-caption font-sans font-bold uppercase",
   mono: "text-body font-mono",
 };
 
@@ -28,7 +28,7 @@ const variantStyle: Partial<Record<Variant, TextStyle>> = {
   title: { lineHeight: typography.lineHeight.title },
   body: { lineHeight: typography.lineHeight.body },
   "body-lg": { lineHeight: typography.lineHeight.body },
-  label: { letterSpacing: typography.letterSpacing.label },
+  label: { letterSpacing: 1.2 },
 };
 
 const weightClass: Record<NonNullable<Props["weight"]>, string> = {

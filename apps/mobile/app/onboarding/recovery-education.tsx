@@ -1,65 +1,62 @@
 import { View } from "react-native";
 import { router } from "expo-router";
-import { Users, KeyRound, Smartphone } from "lucide-react-native";
+import { Users, KeyRound, Smartphone, type LucideIcon } from "lucide-react-native";
 import { PageContainer } from "@/components/PageContainer";
-import { PageHeader } from "@/components/PageHeader";
 import { Text } from "@/components/Text";
-import { Button } from "@/components/Button";
-import { Card } from "@/components/Card";
-import { colors } from "@minerva/ui-tokens";
+import { IconTile, type TileTone } from "@/components/bold/IconTile";
+import { StepHeader } from "@/components/bold/settings/StepHeader";
+import { ActionButton } from "@/components/bold/settings/ActionButton";
 
-const POINTS = [
+const POINTS: { Icon: LucideIcon; tone: TileTone; title: string; detail: string }[] = [
   {
     Icon: Users,
+    tone: "violet",
     title: "Guardians can help you recover",
-    detail: "They cannot spend your funds — they can only help complete a recovery action.",
+    detail: "They cannot spend your funds. They can only help complete a recovery.",
   },
   {
     Icon: Smartphone,
+    tone: "mint",
     title: "Devices and passkeys",
     detail: "Add more devices or passkeys so a lost phone never locks you out.",
   },
   {
     Icon: KeyRound,
+    tone: "accent",
     title: "Your address stays the same",
-    detail: "Recovery and key rotation keep your public Minerva address stable.",
+    detail: "Recovery and key rotation keep your Minerva address.",
   },
 ];
 
 export default function RecoveryEducation() {
   return (
     <PageContainer>
-      <PageHeader title="Set up recovery" showBack />
+      <StepHeader
+        showBack
+        title="Set up recovery"
+        intro="Recovery gets you back in if you lose a device, replace a key, or move to a safer way of signing."
+      />
 
       <View className="gap-5">
-        <Text variant="body" muted>
-          Recovery helps you regain access if a device is lost, a key is replaced, or your account needs to
-          rotate to a safer authorization method.
-        </Text>
-
-        <View className="gap-3">
-          {POINTS.map(({ Icon, title, detail }) => (
-            <Card key={title}>
-              <View className="flex-row gap-3">
-                <Icon size={24} color={colors.text} />
-                <View className="flex-1">
-                  <Text variant="body" weight="semibold">
-                    {title}
-                  </Text>
-                  <Text variant="caption" muted className="mt-1">
-                    {detail}
-                  </Text>
-                </View>
+        <View className="gap-2.5">
+          {POINTS.map(({ Icon, tone, title, detail }) => (
+            <View key={title} className="flex-row items-start gap-3 bg-mv-panel rounded-lg p-3.5">
+              <IconTile Icon={Icon} tone={tone} />
+              <View className="flex-1">
+                <Text variant="body-lg" weight="bold">
+                  {title}
+                </Text>
+                <Text variant="caption" muted className="mt-0.5">
+                  {detail}
+                </Text>
               </View>
-            </Card>
+            </View>
           ))}
         </View>
 
-        <View className="items-center gap-2 mt-2">
-          <Button onPress={() => router.push("/onboarding/account-label")}>Continue</Button>
-          <Button variant="tertiary" onPress={() => router.push("/onboarding/account-label")}>
-            Skip for now
-          </Button>
+        <View className="gap-2 mt-2">
+          <ActionButton label="Continue" onPress={() => router.push("/onboarding/account-label")} />
+          <ActionButton variant="tertiary" label="Skip for now" onPress={() => router.push("/onboarding/account-label")} />
         </View>
       </View>
     </PageContainer>

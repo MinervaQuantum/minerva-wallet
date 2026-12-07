@@ -7,7 +7,7 @@
   "types": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx src/index.test.ts"
+    "test": "tsx src/index.test.ts && tsx src/bridgeRewards.test.ts"
   },
   "dependencies": {
     "@minervaquantum/chain-config": "link:../../../network/packages/chain-config",

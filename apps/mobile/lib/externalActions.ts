@@ -1,4 +1,4 @@
-import { Alert, Linking, Share } from "react-native";
+import { Alert, Linking, Platform, Share } from "react-native";
 import { readinessScore, type MinervaAccount } from "@minerva/core";
 import { MINERVA_TESTNET_CHAIN_ID, explorerTxUrl as minervaExplorerTxUrl } from "@minerva/evm";
 import type { WalletActivityItem } from "@/lib/walletActivity";
@@ -87,16 +87,76 @@ export async function shareDebugBundle(input: DebugBundleInput) {
   await shareText("Minerva debug bundle", stringifyPayload(bundle));
 }
 
+type TauriInvoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+
+function tauriInvoke(): TauriInvoke | undefined {
+  return (globalThis as { __TAURI__?: { core?: { invoke?: TauriInvoke } } }).__TAURI__?.core?.invoke;
+}
+
+/**
+ * Hands the Recovery Kit to the user and resolves only once it really left the app; it throws
+ * otherwise, so the caller never marks the wallet as backed up when nothing was saved.
+ *  - Desktop (Tauri): the system save dialog, through the `save_text_file` command. The Linux and
+ *    Windows webviews have no Web Share API, so Share.share silently did nothing there.
+ *  - Browser: the Web Share API when the browser has one, a file download otherwise.
+ *  - iOS and Android: the system share sheet.
+ */
 export async function shareMinervaDevPQBackup(payload: string) {
-  await shareText("Minerva PQ wallet backup", payload);
+  const fileName = `minerva-recovery-kit-${new Date().toISOString().slice(0, 10)}.json`;
+  if (Platform.OS === "web") {
+    const invoke = tauriInvoke();
+    if (invoke) {
+      const saved = await invoke<boolean>("save_text_file", { fileName, contents: payload });
+      if (!saved) throw new Error("Export cancelled. Nothing was saved, so the wallet is not marked as backed up.");
+      return;
+    }
+    const nav = globalThis.navigator as Navigator | undefined;
+    if (typeof nav?.share === "function") {
+      try {
+        await nav.share({ title: "Minerva Recovery Kit", text: payload });
+        return;
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") {
+          throw new Error("Export cancelled. Nothing was saved, so the wallet is not marked as backed up.");
+        }
+        // Fall through to a download when the share target refuses the payload.
+      }
+    }
+    const doc = (globalThis as { document?: Document }).document;
+    if (!doc) throw new Error("This browser cannot save files.");
+    const url = URL.createObjectURL(new Blob([payload], { type: "application/json" }));
+    const link = doc.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    doc.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return;
+  }
+  const result = await Share.share({ title: "Minerva Recovery Kit", message: payload });
+  if (result.action === Share.dismissedAction) {
+    throw new Error("Export cancelled. Nothing was shared, so the wallet is not marked as backed up.");
+  }
 }
 
 export function explorerTxUrl(hash: string, chainId: number = MINERVA_TESTNET_CHAIN_ID): string {
   return minervaExplorerTxUrl(hash, chainId);
 }
 
+/** Opens a link outside the app: the system browser on desktop (Tauri shell, permitted by the
+ *  `shell:allow-open` capability), a new tab on the web, the OS handler on iOS and Android. */
 export async function openExternalUrl(url: string) {
   try {
+    const invoke = Platform.OS === "web" ? tauriInvoke() : undefined;
+    if (invoke && /^https:\/\//.test(url)) {
+      try {
+        await invoke("plugin:shell|open", { path: url });
+        return;
+      } catch {
+        // Fall back to the webview's own handling below.
+      }
+    }
     await Linking.openURL(url);
   } catch (error) {
     const detail = error instanceof Error ? error.message : "The link could not be opened on this device.";

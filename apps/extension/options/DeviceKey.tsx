@@ -30,7 +30,7 @@ export function DeviceKey() {
   return (
     <div className="space-y-5 max-w-xl">
       <header className="space-y-2">
-        <h1 className="text-page-title font-bold leading-pageTitle">Device key</h1>
+        <h1 className="font-display text-2xl font-bold">Device key</h1>
         <p className="text-sm text-mv-mist">
           Enrol this extension on your phone: open Security, Device keys, and paste the public key below with the
           spend limit, window and allowed target you want. Revoke it from the phone at any time; a revoked key is
@@ -62,16 +62,16 @@ export function DeviceKey() {
         </p>
         <div className="mt-3 space-y-3">
           <label className="block">
-            <span className="text-xs font-mono uppercase tracking-[0.22em] text-mv-mist">Phone account address</span>
-            <input className="mt-2 h-12 w-full rounded-md border border-mv-line bg-mv-black px-4 text-mv-bone outline-none focus:border-mv-bone" value={accountAddress} onChange={(e) => setAccountAddress(e.target.value)} placeholder="0x..." />
+            <span className="text-xs font-bold text-mv-mist">Phone account address</span>
+            <input className="mt-2 h-12 w-full rounded-[16px] bg-mv-raised px-4 text-mv-bone outline-none focus:ring-2 focus:ring-mv-accent/60" value={accountAddress} onChange={(e) => setAccountAddress(e.target.value)} placeholder="0x..." />
           </label>
           <label className="block">
-            <span className="text-xs font-mono uppercase tracking-[0.22em] text-mv-mist">Recipient</span>
-            <input className="mt-2 h-12 w-full rounded-md border border-mv-line bg-mv-black px-4 text-mv-bone outline-none focus:border-mv-bone" value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="0x..." />
+            <span className="text-xs font-bold text-mv-mist">Recipient</span>
+            <input className="mt-2 h-12 w-full rounded-[16px] bg-mv-raised px-4 text-mv-bone outline-none focus:ring-2 focus:ring-mv-accent/60" value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="0x..." />
           </label>
           <label className="block">
-            <span className="text-xs font-mono uppercase tracking-[0.22em] text-mv-mist">Amount (MRV)</span>
-            <input className="mt-2 h-12 w-full rounded-md border border-mv-line bg-mv-black px-4 text-mv-bone outline-none focus:border-mv-bone" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <span className="text-xs font-bold text-mv-mist">Amount (MRV)</span>
+            <input className="mt-2 h-12 w-full rounded-[16px] bg-mv-raised px-4 text-mv-bone outline-none focus:ring-2 focus:ring-mv-accent/60" value={amount} onChange={(e) => setAmount(e.target.value)} />
           </label>
         </div>
         <div className="mt-4">

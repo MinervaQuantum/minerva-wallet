@@ -18,7 +18,7 @@ export function DeveloperMode() {
   return (
     <div className="space-y-4">
       <header>
-        <h2 className="text-2xl font-bold">Developer Mode</h2>
+        <h2 className="font-display text-2xl font-bold">Developer Mode</h2>
         <p className="text-sm text-text-muted mt-1">Minerva Network system contracts.</p>
       </header>
 

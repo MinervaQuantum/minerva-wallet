@@ -1,58 +1,68 @@
-import { Image, View } from "react-native";
+import { View } from "react-native";
 import { router } from "expo-router";
+import { KeyRound, Link2, Plus, RotateCcw, ShieldCheck, Wallet, type LucideIcon } from "lucide-react-native";
+import { colors } from "@minerva/ui-tokens";
 import { PageContainer } from "@/components/PageContainer";
 import { Text } from "@/components/Text";
-import { Button } from "@/components/Button";
+import { BrandTile } from "@/components/bold/settings/BrandTile";
+import { ActionButton } from "@/components/bold/settings/ActionButton";
 
-/** Source: Minerva Network — mv-black background, mv-label eyebrow, mv-display title,
- *  mv-panel framed illustration, bone-filled primary + outlined secondary + transparent tertiary. */
+const POINTS: { Icon: LucideIcon; tile: string; text: string }[] = [
+  { Icon: ShieldCheck, tile: colors.accent, text: "Post-quantum keys: ML-DSA-65 or hash-based" },
+  { Icon: Wallet, tile: colors.violet, text: "A normal 0x address with smarter security" },
+  { Icon: KeyRound, tile: colors.mint, text: "Recovery and key rotation keep your address" },
+];
+
+/** Decorative shapes behind the brand tile. */
+function Confetti() {
+  return (
+    <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, height: 320 }}>
+      <View style={{ position: "absolute", left: -44, top: 64, width: 110, height: 110, borderRadius: 34, backgroundColor: colors.violet, transform: [{ rotate: "-14deg" }] }} />
+      <View style={{ position: "absolute", right: -34, top: 28, width: 92, height: 92, borderRadius: 46, backgroundColor: colors.accent }} />
+      <View style={{ position: "absolute", right: 30, top: 186, width: 36, height: 36, borderRadius: 13, backgroundColor: colors.mint, transform: [{ rotate: "18deg" }] }} />
+      <View style={{ position: "absolute", left: 30, top: 196, width: 22, height: 22, borderRadius: 12, backgroundColor: colors.coral }} />
+    </View>
+  );
+}
+
+/** First screen: the Minerva head on a gold tile, a short pitch, then create / recover / connect. */
 export default function Welcome() {
   return (
     <PageContainer>
-      <View className="pt-12 gap-8">
-        <View className="items-center gap-3">
-          <Text variant="label" muted>
-            00 / Welcome
+      <View>
+        <Confetti />
+        <View className="items-center pt-16">
+          <View style={{ padding: 8, borderRadius: 56, backgroundColor: colors.background }}>
+            <BrandTile size={148} />
+          </View>
+        </View>
+
+        <View className="pt-7 gap-2.5">
+          <Text className="font-display text-center" weight="bold" style={{ fontSize: 32, lineHeight: 37, letterSpacing: -0.5 }}>
+            A wallet that stays safe when quantum computers arrive
           </Text>
-          <Text variant="page-title" weight="medium" className="text-center">
-            Hello
+          <Text variant="body" muted className="text-center px-2">
+            Hold, send and bridge MRV with keys built for what comes after ECDSA.
           </Text>
         </View>
 
-        <View className="rounded-xl border border-mv-line-strong bg-mv-panel p-8 items-center gap-4">
-          <Image
-            source={require("@/assets/minerva-logo.png")}
-            style={{ width: 72, height: 72 }}
-            resizeMode="contain"
-          />
-          <Text variant="body" muted className="text-center">
-            A smart account with programmable validation, recovery, key rotation, and quantum-ready security.
-          </Text>
+        <View className="gap-2 mt-6">
+          {POINTS.map(({ Icon, tile, text }) => (
+            <View key={text} className="flex-row items-center gap-3 bg-mv-panel rounded-lg px-3 py-2.5">
+              <View className="w-9 h-9 rounded-md items-center justify-center" style={{ backgroundColor: tile }}>
+                <Icon size={18} color={colors.background} strokeWidth={2.4} />
+              </View>
+              <Text variant="body" weight="semibold" className="flex-1">
+                {text}
+              </Text>
+            </View>
+          ))}
         </View>
 
-        <View className="items-center gap-1">
-          <Text variant="body" muted className="text-center">
-            Your Minerva Account is a normal 0x address
-          </Text>
-          <Text variant="body" muted className="text-center">
-            with smarter security underneath.
-          </Text>
-        </View>
-
-        <View className="gap-3 mt-2">
-          <Button size="block" onPress={() => router.push("/onboarding/passcode")}>
-            Create Minerva Account
-          </Button>
-          <Button
-            size="block"
-            variant="secondary"
-            onPress={() => router.push("/onboarding/recovery-education")}
-          >
-            Recover Account
-          </Button>
-          <Button size="block" variant="tertiary" onPress={() => router.push("/connect-existing")}>
-            Connect Existing Wallet
-          </Button>
+        <View className="gap-2 mt-7">
+          <ActionButton label="Create a new wallet" Icon={Plus} onPress={() => router.push("/onboarding/passcode")} />
+          <ActionButton variant="secondary" label="Recover an account" Icon={RotateCcw} onPress={() => router.push("/onboarding/recovery-education")} />
+          <ActionButton variant="tertiary" label="Connect an existing wallet" Icon={Link2} onPress={() => router.push("/connect-existing")} />
         </View>
       </View>
     </PageContainer>

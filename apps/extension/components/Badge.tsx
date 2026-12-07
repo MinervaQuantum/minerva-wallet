@@ -1,4 +1,4 @@
-import { badgeColorByState, colors, type BadgeColor } from "@minerva/ui-tokens";
+import { badgeColorByState, type BadgeColor } from "@minerva/ui-tokens";
 
 interface Props {
   label: string;
@@ -6,25 +6,18 @@ interface Props {
 }
 
 const containerClass: Record<BadgeColor, string> = {
-  positive: "bg-mv-bone text-mv-black",
-  review: "bg-transparent border border-mv-spark text-mv-bone",
-  warning: "bg-transparent border border-warn text-warn",
-  neutral: "bg-transparent border border-mv-line-strong text-mv-mist",
+  positive: "bg-mv-mint/15 text-mv-mint",
+  review: "bg-mv-accent/15 text-mv-accent",
+  warning: "bg-warn/15 text-warn",
+  neutral: "bg-mv-raised text-mv-mist",
 };
 
-const textColor: Record<BadgeColor, string> = {
-  positive: colors.background,
-  review: colors.text,
-  warning: colors.warn,
-  neutral: colors.textMuted,
-};
-
+/** A small tinted pill for states. */
 export function Badge({ label, color }: Props) {
   const resolved = color ?? badgeColorByState[label] ?? "neutral";
   return (
     <span
-      className={`inline-flex items-center px-2.5 py-1 rounded-pill text-[11px] font-mono uppercase tracking-[0.22em] font-medium ${containerClass[resolved]}`}
-      style={{ color: textColor[resolved] }}
+      className={`inline-flex items-center whitespace-nowrap px-2 py-1 rounded-[8px] text-[10px] font-extrabold uppercase tracking-[0.06em] ${containerClass[resolved]}`}
     >
       {label}
     </span>

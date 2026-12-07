@@ -22,6 +22,16 @@ module.exports = {
         "mv-line": colors.line,
         "mv-line-strong": colors.lineStrong,
         "mv-spark": colors.spark,
+        "mv-accent": colors.accent,
+        "mv-accent-ink": colors.accentInk,
+        "mv-raised": colors.raised,
+        "mv-nav": colors.nav,
+        "mv-violet": colors.violet,
+        "mv-violet-soft": colors.violetSoft,
+        "mv-mint": colors.mint,
+        "mv-coral": colors.coral,
+        // Robinhood Chain badge stand-in until the official logo is available.
+        "mv-robinhood": "#c3f53c",
         warn: colors.warn,
         crit: colors.crit,
 
@@ -41,6 +51,7 @@ module.exports = {
         md: `${radius.md}px`,
         lg: `${radius.lg}px`,
         xl: `${radius.xl}px`,
+        xxl: `${radius.xxl}px`,
         pill: `${radius.pill}px`,
       },
       fontFamily: {

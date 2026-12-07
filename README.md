@@ -96,7 +96,33 @@ pnpm forge:test
 
 ## Brand
 
-The wallet apps share the **Minerva Network** brand: dark `mv-black` (`#06071a`) background, `mv-bone` (`#e1e5fb`) text, hairline `mv-line` dividers, Space Grotesk display / Inter body / JetBrains Mono labels. Tokens mirror the Minerva Network website `apps/web/app/globals.css` `@theme` block. See [`docs/visual-specs.md`](docs/visual-specs.md) for the full palette and component table.
+Since 0.5.0 the wallet apps use the "bold" direction: violet-black surfaces (`#0f0d16`, cards `#1b1824`), one gold accent from the MRV coin (`#f2c14e`) for primary actions and the balance card, violet / mint / coral tints for icon tiles and states, the Minerva head and MRV coin as logos, Space Grotesk display and Inter text. All values live in `packages/ui-tokens` and are shared by the mobile, desktop and extension apps.
+
+## 0.5.1 (2026-12-06)
+
+- **Fix: Android showed the app with no styling** (dark text on a dark background, no buttons or
+  layout). Two copies of the styling runtime were bundled and the screens read from the empty one.
+  The app now uses a single copy. Web, desktop and the extension were not affected.
+
+## 0.5.0 (2026-12-06)
+
+- **New design across every app.** The mobile, desktop and extension wallets are rebuilt in a bold,
+  friendlier style: a gold balance card with Send, Receive, Bridge and Secure, real Minerva and MRV
+  logos with chain badges, icon tiles everywhere and a floating tab bar. Send gets 10 / 25 / 50 %
+  and Max shortcuts; the review screen leads with what will change, then checks, then the
+  technical details; Receive shows the QR code with the Minerva head and highlights the start and
+  end of the address for checking; Activity groups items by day with filters; onboarding is a
+  three-step flow. The extension's single 1,160-line view is split into 13 screens with an account
+  switcher, network chip and connected-site bar. Signing, journal and safety logic is unchanged.
+- **USD values on mainnet** from the new Minerva wallet API (`/api/wallet`), with the public
+  MRV/ETH pool as a fallback.
+- **A second pre-signing check.** On mainnet the review screens also ask the wallet API to simulate
+  the transaction against the latest block and show any revert or risk it finds. Advisory only: the
+  wallet's own checks still decide what can be signed.
+- **Bridge** in the app opens the live bridge in the in-wallet browser.
+- **Fix: Recovery Kit export on desktop.** On the Linux AppImage the export did nothing and the
+  wallet was still marked as backed up. It now opens the system save dialog (a file download in a
+  browser) and marks the backup only once the file is saved.
 
 ## 0.4.0 (2026-12-06)
 

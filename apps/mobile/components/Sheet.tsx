@@ -15,8 +15,8 @@ export function Sheet({ visible, onDismiss, children }: Props) {
       <Pressable className="flex-1" style={{ backgroundColor: "rgba(5,5,5,0.7)" }} onPress={onDismiss}>
         <View className="flex-1" />
       </Pressable>
-      <View className="bg-mv-ink rounded-t-xl border-t border-mv-line px-page pt-2 pb-8">
-        <View className="self-center w-12 h-1.5 rounded-pill bg-mv-line-strong mb-4" />
+      <View className="bg-mv-panel rounded-t-xxl px-page pt-2 pb-8">
+        <View className="self-center w-12 h-1.5 rounded-pill bg-mv-raised mb-4" />
         {children}
       </View>
     </Modal>

@@ -16,6 +16,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-shell = "2"
+# Native save dialog for the Recovery Kit export (WebKitGTK has no Web Share API).
+tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # OS-native credential storage: macOS Keychain, Windows Credential Manager,

@@ -2,12 +2,12 @@ import { useState } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
 import { PageContainer } from "@/components/PageContainer";
-import { PageHeader } from "@/components/PageHeader";
 import { Text } from "@/components/Text";
 import { Input } from "@/components/Input";
-import { Button } from "@/components/Button";
 import { WarningCard } from "@/components/WarningCard";
 import { KeyTypePicker } from "@/components/KeyTypePicker";
+import { StepHeader } from "@/components/bold/settings/StepHeader";
+import { ActionButton } from "@/components/bold/settings/ActionButton";
 import { useHashLadderAvailability } from "@/hooks/useHashLadderAvailability";
 import { HASH_LADDER_NETWORK_REFUSAL } from "@/lib/hashLadder";
 import { createEncryptedWalletProfile, type MinervaKeyType } from "@/lib/pqDevWallet";
@@ -42,36 +42,10 @@ export default function CreatePasscode() {
 
   return (
     <PageContainer>
-      <PageHeader title="Create wallet passcode" showBack />
+      <StepHeader showBack step={1} total={3} title="Choose your key" intro="Both keys are quantum-safe. You can add the other kind later as a second account." />
 
-      <View className="gap-5 flex-1">
-        <Text variant="body" muted>
-          {keyType === "hash-ladder"
-            ? "This passcode encrypts your local hash-based (MHL-1) signing key. Minerva Wallet cannot recover it for you."
-            : "This passcode encrypts your local ML-DSA signing key. Minerva Wallet cannot recover it for you."}
-        </Text>
-        <Input
-          label="Wallet passcode"
-          placeholder="At least 8 characters"
-          secureTextEntry
-          value={passcode}
-          onChangeText={setPasscode}
-        />
-        <Input
-          label="Confirm passcode"
-          placeholder="Repeat passcode"
-          secureTextEntry
-          value={confirm}
-          onChangeText={setConfirm}
-        />
-
-        {passcode.length > 0 && passcode.length < 8 ? (
-          <WarningCard severity="warning" title="Passcode too short" detail="Use at least 8 characters." />
-        ) : null}
-        {confirm.length > 0 && passcode !== confirm ? (
-          <WarningCard severity="warning" title="Passcodes do not match" detail="Re-enter the same passcode." />
-        ) : null}
-        <KeyTypePicker value={keyType} onChange={setKeyType} availability={hashLadder} disabled={busy} />
+      <View className="gap-5">
+        <KeyTypePicker value={keyType} onChange={setKeyType} availability={hashLadder} disabled={busy} showLabel={false} />
         {keyType === "hash-ladder" ? (
           <WarningCard
             severity="info"
@@ -80,13 +54,35 @@ export default function CreatePasscode() {
           />
         ) : null}
 
+        <View className="gap-3">
+          <View className="gap-1 px-1">
+            <Text variant="title" weight="bold">
+              Set a passcode
+            </Text>
+            <Text variant="caption" muted>
+              {keyType === "hash-ladder"
+                ? "It encrypts your hash-based (MHL-1) key on this device. Minerva Wallet cannot recover it for you."
+                : "It encrypts your ML-DSA key on this device. Minerva Wallet cannot recover it for you."}
+            </Text>
+          </View>
+          <Input label="Wallet passcode" placeholder="At least 8 characters" secureTextEntry value={passcode} onChangeText={setPasscode} />
+          <Input label="Confirm passcode" placeholder="Repeat passcode" secureTextEntry value={confirm} onChangeText={setConfirm} />
+        </View>
+
+        {passcode.length > 0 && passcode.length < 8 ? (
+          <WarningCard severity="warning" title="Passcode too short" detail="Use at least 8 characters." />
+        ) : null}
+        {confirm.length > 0 && passcode !== confirm ? (
+          <WarningCard severity="warning" title="Passcodes do not match" detail="Re-enter the same passcode." />
+        ) : null}
+
         {error ? <WarningCard severity="critical" title="Account creation failed" detail={error} /> : null}
 
-        <View className="flex-1" />
-
-        <Button size="block" onPress={createWallet} disabled={!canCreate}>
-          {busy ? (keyType === "hash-ladder" ? "Generating hash-based key…" : "Creating…") : "Create Minerva Account"}
-        </Button>
+        <ActionButton
+          label={busy ? (keyType === "hash-ladder" ? "Generating hash-based key…" : "Creating…") : "Create Minerva Account"}
+          onPress={createWallet}
+          disabled={!canCreate}
+        />
       </View>
     </PageContainer>
   );

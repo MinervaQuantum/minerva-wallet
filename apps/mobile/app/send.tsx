@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
+import { Fuel, ShieldCheck } from "lucide-react-native";
 import type { Hex } from "@minerva/core";
+import { colors } from "@minerva/ui-tokens";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
 import { Text } from "@/components/Text";
-import { Input } from "@/components/Input";
 import { Button } from "@/components/Button";
-import { Card } from "@/components/Card";
-import { Row } from "@/components/Row";
 import { WarningCard } from "@/components/WarningCard";
+import { AssetPicker, type AssetOption } from "@/components/bold/send/AssetPicker";
+import { AmountEntry } from "@/components/bold/send/AmountEntry";
+import { RecipientField } from "@/components/bold/send/RecipientField";
+import { PeopleList } from "@/components/bold/send/PeopleList";
+import { DetailRow } from "@/components/bold/send/parts";
 import { useAccountSnapshot } from "@/hooks/useAccountSnapshot";
 import { useTokenBalances } from "@/hooks/useTokenBalances";
 import {
@@ -25,6 +29,7 @@ import {
 } from "@minerva/evm";
 import { listContacts, type Contact } from "@/lib/addressBook";
 import { HASH_LADDER_NO_REPLACEMENT_TEXT, hashLadderMaxFeeWei } from "@/lib/hashLadder";
+import { formatUsd, useMrvPrice } from "@/lib/prices";
 import type { TrackedTokenBalance } from "@/lib/tokens";
 
 type Asset = { kind: "native" } | { kind: "token"; token: TrackedTokenBalance };
@@ -58,6 +63,7 @@ export default function Send() {
     address: snapshot.activeAddress,
     enabled: snapshot.accountReady,
   });
+  const price = useMrvPrice(snapshot.account.chainId);
   const [asset, setAsset] = useState<Asset>({ kind: "native" });
   const [recipient, setRecipient] = useState("");
   const [amount, setAmount] = useState("");
@@ -195,6 +201,17 @@ export default function Send() {
     }
   };
 
+  // 10 / 25 / 50 % of the balance. Only fills the field: the fee check and simulation below still apply.
+  const fillPercent = (percent: number) => {
+    setMaxError(undefined);
+    if (availableUnits === undefined) {
+      setMaxError("Balance is unavailable because the RPC read has not completed.");
+      return;
+    }
+    const units = (availableUnits * BigInt(percent)) / 100n;
+    setAmount(token ? formatTokenUnits(units, token.decimals, token.decimals) : formatNativeAmountInput(units));
+  };
+
   const wouldRevert = sim ? !sim.willSucceed : false;
   const simInsufficient = sim?.insufficientFunds ?? false;
   const canReview = accountReady && walletUnlocked && !watchOnly && call !== undefined && !insufficientFunds && !wouldRevert && !simInsufficient;
@@ -203,23 +220,35 @@ export default function Send() {
     ? `${formatTokenUnits(token.balance, token.decimals)} ${token.symbol}`
     : snapshot.balanceLabel;
 
+  const assetOptions = useMemo<AssetOption[]>(() => {
+    const options: AssetOption[] = [
+      { key: "native", symbol: snapshot.nativeCurrencySymbol, logo: "mrv", available: snapshot.balanceLabel },
+      ...balances.visible.map((t) => ({ key: t.address, symbol: t.symbol, logo: t.symbol, available: `${formatTokenUnits(t.balance, t.decimals)} ${t.symbol}` })),
+    ];
+    // A token preselected from its detail screen may be hidden from the list; keep it pickable.
+    if (token && !options.some((o) => o.key === token.address)) {
+      options.push({ key: token.address, symbol: token.symbol, logo: token.symbol, available: availableLabel });
+    }
+    return options;
+  }, [availableLabel, balances.visible, snapshot.balanceLabel, snapshot.nativeCurrencySymbol, token]);
+
+  const selectAsset = (key: string) => {
+    if (key === "native") {
+      setAsset({ kind: "native" });
+      return;
+    }
+    const match = balances.visible.find((t) => t.address === key) ?? (token?.address === key ? token : undefined);
+    if (match) setAsset({ kind: "token", token: match });
+  };
+
+  const usdHint =
+    !token && price && parsedUnits !== undefined ? `≈ ${formatUsd((Number(parsedUnits) / 1e18) * price.usd)}` : undefined;
+
   return (
     <PageContainer>
-      <PageHeader title="Send" eyebrow="03 / Transfer" showBack centerTitle />
+      <PageHeader title="Send" eyebrow="03 / Transfer" showBack centerTitle trailing={<View className="w-11" />} />
 
       <View className="gap-4">
-        <Card>
-          <Text variant="caption" muted weight="medium" className="uppercase tracking-wider">
-            From
-          </Text>
-          <Text variant="body-lg" weight="semibold" className="mt-1">
-            {snapshot.activeAccount?.label ?? "Minerva Account"}
-          </Text>
-          <Text variant="caption" muted className="mt-1">
-            Available {availableLabel}
-          </Text>
-        </Card>
-
         {!accountReady ? (
           <WarningCard severity="info" title="Account is loading" detail="Wait for the live Minerva Account address and balance before preparing a transfer." />
         ) : null}
@@ -233,117 +262,69 @@ export default function Send() {
           <WarningCard severity="info" title="Hash-based account" detail={HASH_LADDER_NO_REPLACEMENT_TEXT} />
         ) : null}
 
-        <View className="gap-3">
-          <View className="gap-1.5">
-            <Text variant="label" muted>
-              Asset
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              <Pressable
-                onPress={() => setAsset({ kind: "native" })}
-                className={`h-10 rounded-pill border px-4 items-center justify-center ${asset.kind === "native" ? "border-mv-line-strong bg-mv-panel" : "border-mv-line"}`}
-              >
-                <Text variant="caption" weight="medium">
-                  {snapshot.nativeCurrencySymbol}
-                </Text>
-              </Pressable>
-              {balances.visible.map((t) => {
-                const selected = asset.kind === "token" && asset.token.address === t.address;
-                return (
-                  <Pressable
-                    key={t.address}
-                    onPress={() => setAsset({ kind: "token", token: t })}
-                    className={`h-10 rounded-pill border px-4 items-center justify-center ${selected ? "border-mv-line-strong bg-mv-panel" : "border-mv-line"}`}
-                  >
-                    <Text variant="caption" weight="medium">
-                      {t.symbol} · {formatTokenUnits(t.balance, t.decimals, 4)}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-              <Pressable onPress={() => router.push("/tokens" as Href)} className="h-10 rounded-pill border border-mv-line px-4 items-center justify-center">
-                <Text variant="caption" muted>
-                  + Token
-                </Text>
-              </Pressable>
-            </ScrollView>
-          </View>
-          <Input label="Recipient" placeholder="0x…" value={recipient} onChangeText={setRecipient} autoCapitalize="none" autoCorrect={false} />
-          {contacts.length > 0 || recentRecipients.length > 0 ? (
-            <View className="gap-2">
-              {recentRecipients.length > 0 ? (
-                <View className="gap-2">
-                  <Text variant="label" muted>
-                    Recent recipients
-                  </Text>
-                  <View className="flex-row flex-wrap gap-2">
-                    {recentRecipients.map((address) => (
-                      <Pressable key={address} onPress={() => setRecipient(address)} className="h-9 rounded-pill border border-mv-line px-3 items-center justify-center bg-mv-panel">
-                        <Text variant="caption" weight="medium">
-                          {address.slice(0, 6)}...{address.slice(-4)}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </View>
-              ) : null}
-              {contacts.length > 0 ? (
-                <View className="gap-2">
-                  <Text variant="label" muted>
-                    Address book
-                  </Text>
-                  <View className="flex-row flex-wrap gap-2">
-                    {contacts.map((contact) => (
-                      <Pressable key={contact.id} onPress={() => setRecipient(contact.address)} className="h-9 rounded-pill border border-mv-line px-3 items-center justify-center bg-mv-panel">
-                        <Text variant="caption" weight="medium">
-                          {contact.label}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </View>
-              ) : null}
-            </View>
-          ) : null}
-          <Input label={`Amount (${symbol})`} placeholder="0.00" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
-          <View className="flex-row gap-3">
-            <Button variant="secondary" className="flex-1" onPress={useMaxAmount} disabled={!accountReady}>
-              Max
-            </Button>
-            <Button variant="secondary" className="flex-1" onPress={() => router.push("/scan-recipient")}>
-              Scan QR
-            </Button>
-          </View>
-          <Input label="Network" value={snapshot.chainName} editable={false} />
+        <View className="gap-1.5">
+          <Text variant="caption" weight="bold" muted className="px-1" style={{ fontSize: 12 }}>
+            From {snapshot.activeAccount?.label ?? "Minerva Account"}
+          </Text>
+          <AssetPicker
+            options={assetOptions}
+            selectedKey={token?.address ?? "native"}
+            chainName={snapshot.chainName}
+            onSelect={selectAsset}
+            onAddToken={() => router.push("/tokens" as Href)}
+          />
         </View>
 
-        {recipientIsInvalid ? <WarningCard severity="warning" title="Invalid recipient" detail="Address does not look like a valid 0x address." /> : null}
+        <AmountEntry
+          value={amount}
+          onChangeText={setAmount}
+          symbol={symbol}
+          hint={usdHint}
+          problem={amountIsInvalid || insufficientFunds}
+          onPercent={fillPercent}
+          onMax={useMaxAmount}
+          disabled={!accountReady}
+        />
         {amountIsInvalid ? (
           <WarningCard severity="warning" title="Invalid amount" detail={token ? `Enter a positive amount with at most ${token.decimals} decimals.` : "Enter a positive decimal amount."} />
         ) : null}
         {insufficientFunds ? <WarningCard severity="warning" title="Insufficient funds" detail={`Available ${availableLabel} can't cover this amount.`} /> : null}
         {maxError ? <WarningCard severity="review" title="Max unavailable" detail={maxError} /> : null}
 
+        <RecipientField
+          value={recipient}
+          onChangeText={setRecipient}
+          onScan={() => router.push("/scan-recipient")}
+          invalid={recipientIsInvalid}
+        />
+        {recipientIsInvalid ? <WarningCard severity="warning" title="Invalid recipient" detail="Address does not look like a valid 0x address." /> : null}
+
+        <PeopleList
+          contacts={contacts.map((c) => ({ key: c.id, address: c.address, name: c.label }))}
+          recent={recentRecipients.map((address) => ({ key: address, address }))}
+          current={recipient}
+          onPick={setRecipient}
+        />
+
         {canReview || simulating || sim ? (
-          <Card>
-            <Text variant="caption" muted weight="medium" className="uppercase tracking-wider">
-              Fee preview
-            </Text>
-            <View className="mt-2">
-              <Row label="Status" value={simulating ? "Estimating…" : wouldRevert ? "Would revert" : sim ? "OK" : "—"} showChevron={false} />
-              <Row
-                label="Network fee"
-                value={sim?.maxFeeWei !== undefined ? `~${formatBalanceWei(sim.maxFeeWei)} ${snapshot.nativeCurrencySymbol}` : "—"}
-                showChevron={false}
-              />
-              <Row
-                label={token ? "Fee paid in" : "Total out"}
-                value={token ? snapshot.nativeCurrencySymbol : sim ? `${formatBalanceWei(sim.totalOutWei)} ${snapshot.nativeCurrencySymbol}` : "—"}
-                showChevron={false}
-                last
-              />
-            </View>
-          </Card>
+          <View className="bg-mv-panel rounded-lg px-3.5 py-0.5">
+            <DetailRow
+              Icon={ShieldCheck}
+              label="Simulation"
+              value={simulating ? "Checking…" : wouldRevert ? "Would fail" : sim ? "Passes" : "—"}
+              valueColor={!simulating && wouldRevert ? colors.coral : !simulating && sim ? colors.mint : undefined}
+            />
+            <DetailRow
+              Icon={Fuel}
+              label="Network fee"
+              value={sim?.maxFeeWei !== undefined ? `~${formatBalanceWei(sim.maxFeeWei)} ${snapshot.nativeCurrencySymbol}` : "—"}
+            />
+            <DetailRow
+              label={token ? "Fee paid in" : "Total out"}
+              value={token ? snapshot.nativeCurrencySymbol : sim ? `${formatBalanceWei(sim.totalOutWei)} ${snapshot.nativeCurrencySymbol}` : "—"}
+              last
+            />
+          </View>
         ) : null}
 
         {wouldRevert ? (
@@ -353,15 +334,14 @@ export default function Send() {
           <WarningCard severity="warning" title="Value + fee exceeds balance" detail="Lower the amount to leave room for the network fee." />
         ) : null}
 
-        <View className="items-center mt-2">
+        <View className="gap-3 mt-2">
           {accountReady && !walletUnlocked && !watchOnly ? (
-            <View className="mb-3 w-full">
-              <Button size="block" variant="secondary" onPress={() => router.push("/unlock")}>
-                Unlock Wallet
-              </Button>
-            </View>
+            <Button size="block" variant="secondary" onPress={() => router.push("/unlock")}>
+              Unlock wallet
+            </Button>
           ) : null}
           <Button
+            size="block"
             onPress={() => {
               if (!call || parsedUnits === undefined) return;
               router.push({
@@ -381,7 +361,7 @@ export default function Send() {
             }}
             disabled={!canReview}
           >
-            Continue to Review
+            Review
           </Button>
         </View>
       </View>

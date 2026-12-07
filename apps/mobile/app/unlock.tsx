@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
+import { LockKeyhole, LockOpen, Wallet } from "lucide-react-native";
 import { PageContainer } from "@/components/PageContainer";
-import { PageHeader } from "@/components/PageHeader";
 import { Text } from "@/components/Text";
 import { Input } from "@/components/Input";
-import { Button } from "@/components/Button";
 import { WarningCard } from "@/components/WarningCard";
 import { AddressDisplay } from "@/components/AddressDisplay";
+import { IconTile } from "@/components/bold/IconTile";
+import { BrandTile } from "@/components/bold/settings/BrandTile";
+import { StepHeader } from "@/components/bold/settings/StepHeader";
+import { ActionButton } from "@/components/bold/settings/ActionButton";
 import {
   getWalletBootStateForAnyChain,
   migrateLegacyWalletProfile,
@@ -71,22 +74,33 @@ export default function UnlockWallet() {
   };
 
   return (
-    <PageContainer scrollable={false}>
-      <PageHeader title={migrating ? "Secure wallet" : "Unlock wallet"} showBack />
+    <PageContainer>
+      <StepHeader showBack />
 
-      <View className="gap-5 flex-1">
-        <Text variant="body" muted>
-          {migrating
-            ? "Secure your existing Minerva Account with an encrypted local profile. Your address will not change."
-            : "Enter your local passcode to unlock signing and recovery actions."}
-        </Text>
+      <View className="gap-5">
+        <View className="items-center gap-4 pt-2">
+          <BrandTile size={112} />
+          <View className="items-center gap-2">
+            <Text className="font-display text-center" weight="bold" style={{ fontSize: 30, lineHeight: 36, letterSpacing: -0.5 }}>
+              {migrating ? "Secure your wallet" : "Welcome back"}
+            </Text>
+            <Text variant="body" muted className="text-center px-4">
+              {migrating
+                ? "Protect your existing Minerva Account with an encrypted profile on this device. Your address stays the same."
+                : "Enter your passcode to sign and use recovery."}
+            </Text>
+          </View>
+        </View>
 
         {preview ? (
-          <View className="rounded-md border border-mv-line bg-mv-panel p-4 gap-2">
-            <Text variant="label" muted>
-              Minerva Account
-            </Text>
-            <AddressDisplay address={preview.accountAddress} />
+          <View className="flex-row items-center gap-3 bg-mv-panel rounded-lg p-3">
+            <IconTile Icon={Wallet} tone="violet" />
+            <View className="flex-1 gap-0.5">
+              <Text variant="caption" weight="bold" muted>
+                Minerva Account
+              </Text>
+              <AddressDisplay address={preview.accountAddress} />
+            </View>
           </View>
         ) : null}
 
@@ -96,16 +110,11 @@ export default function UnlockWallet() {
           secureTextEntry
           value={passcode}
           onChangeText={setPasscode}
+          onSubmitEditing={() => {
+            if (!migrating && canSubmit && !busy) void submit();
+          }}
         />
-        {migrating ? (
-          <Input
-            label="Confirm passcode"
-            placeholder="Repeat passcode"
-            secureTextEntry
-            value={confirm}
-            onChangeText={setConfirm}
-          />
-        ) : null}
+        {migrating ? <Input label="Confirm passcode" placeholder="Repeat passcode" secureTextEntry value={confirm} onChangeText={setConfirm} /> : null}
 
         {passcode.length > 0 && passcode.length < 8 ? (
           <WarningCard severity="warning" title="Passcode too short" detail="Use at least 8 characters." />
@@ -115,11 +124,12 @@ export default function UnlockWallet() {
         ) : null}
         {error ? <WarningCard severity="critical" title="Unlock failed" detail={error} /> : null}
 
-        <View className="flex-1" />
-
-        <Button size="block" onPress={submit} disabled={!canSubmit || busy}>
-          {busy ? "Working…" : migrating ? "Secure and continue" : "Unlock"}
-        </Button>
+        <ActionButton
+          label={busy ? "Working…" : migrating ? "Secure and continue" : "Unlock"}
+          Icon={migrating ? LockKeyhole : LockOpen}
+          onPress={submit}
+          disabled={!canSubmit || busy}
+        />
       </View>
     </PageContainer>
   );

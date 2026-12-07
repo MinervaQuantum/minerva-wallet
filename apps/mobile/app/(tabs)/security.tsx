@@ -11,20 +11,23 @@ import {
   Settings,
   Network,
   Smartphone,
+  Gauge,
 } from "lucide-react-native";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
 import { Text } from "@/components/Text";
 import { Badge } from "@/components/Badge";
-import { SettingsRow } from "@/components/SettingsRow";
 import { WarningCard } from "@/components/WarningCard";
-import { Button } from "@/components/Button";
 import { SegmentedBar } from "@/components/SegmentedBar";
+import { IconTile } from "@/components/bold/IconTile";
+import { AccountCard } from "@/components/bold/settings/AccountCard";
+import { ActionButton } from "@/components/bold/settings/ActionButton";
+import { GroupRow, SettingsGroup } from "@/components/bold/settings/SettingsGroup";
 import { readinessScore } from "@minerva/core";
 import { colors } from "@minerva/ui-tokens";
 import { useAccountSnapshot } from "@/hooks/useAccountSnapshot";
 
-/** Source: SWallet `Setting.png` (rows with colored icons) + `Wallet analytics.png` (top hero card). */
+/** Security tab: account card, quantum readiness, then grouped security rows. */
 export default function SecurityCenter() {
   const snapshot = useAccountSnapshot();
   const account = snapshot.account;
@@ -45,31 +48,41 @@ export default function SecurityCenter() {
     <PageContainer>
       <PageHeader title="Security" eyebrow="05 / Security" />
 
-      <View className="gap-4">
-        <View className="bg-mv-panel border border-mv-line-strong rounded-xl p-5">
-          <View className="flex-row items-center justify-between">
-            <Text variant="label" muted>
+      <View className="gap-5">
+        <AccountCard
+          label={account.label}
+          kind={snapshot.isWatchOnly ? "watch" : hashLadder ? "hash-ladder" : "mldsa65"}
+          backedUp={account.security.recovery === "active"}
+        />
+
+        <View className="bg-mv-panel rounded-xxl p-5 gap-3">
+          <View className="flex-row items-center gap-3">
+            <IconTile Icon={Gauge} tone="mint" />
+            <Text variant="body-lg" weight="bold" className="flex-1">
               Quantum readiness
             </Text>
             <Badge label={account.security.mode} />
           </View>
-          <Text variant="page-title" weight="medium" className="mt-2">
-            {score}/100
+          <Text className="font-display" weight="bold" style={{ fontSize: 44, lineHeight: 50, letterSpacing: -1 }}>
+            {score}
+            <Text className="font-display" weight="bold" muted style={{ fontSize: 22 }}>
+              {" "}
+              / 100
+            </Text>
           </Text>
-          <Text variant="caption" muted className="mt-1">
-            Quantum readiness comes from how your Minerva Account validates actions, not from the address format itself.
+          <SegmentedBar
+            height={10}
+            segments={[
+              { value: 60, color: colors.mint },
+              { value: 25, color: colors.violet },
+              { value: 15, color: colors.accent },
+            ]}
+          />
+          <Text variant="caption" muted>
+            The score comes from how your account checks each action, not from the address format.
           </Text>
-          <View className="mt-4">
-            <SegmentedBar
-              segments={[
-                { value: 60, color: colors.text },
-                { value: 25, color: colors.textMuted },
-                { value: 15, color: colors.warn },
-              ]}
-            />
-          </View>
-          <View className="mt-4 self-start">
-            <Button onPress={() => router.push("/readiness-report")}>Open Readiness Report</Button>
+          <View className="mt-1">
+            <ActionButton label="Open readiness report" onPress={() => router.push("/readiness-report")} />
           </View>
         </View>
 
@@ -84,80 +97,53 @@ export default function SecurityCenter() {
           <WarningCard severity="review" title="Wallet locked" detail="Unlock before exporting backups, rotating keys, or signing." />
         ) : null}
 
-        <View>
-          <SettingsRow
+        <SettingsGroup title="Account key">
+          <GroupRow
             Icon={ShieldCheck}
-            iconColor="green"
-            label="Validation Mode"
+            tone="mint"
+            label="Validation mode"
             detail={snapshot.isMinervaDevnet ? (hashLadder ? "Hash-based (MHL-1) signature" : "ML-DSA PQ signature") : "Hybrid signature"}
             onPress={() => router.push("/pq-details")}
           />
-          <SettingsRow
-            Icon={Network}
-            iconColor="green"
-            label="Network Verification"
-            detail={`Chain ${snapshot.chainId}, system contracts`}
-            onPress={() => router.push("/network-verification")}
-          />
-          <SettingsRow
-            Icon={KeyRound}
-            iconColor="orange"
-            label="Recovery"
-            detail="Encrypted Recovery Kit"
-            onPress={() => router.push("/recovery")}
-          />
-          <SettingsRow
-            Icon={RotateCw}
-            iconColor="yellow"
-            label="Key Rotation"
-            detail={keyRotationDetail}
-            onPress={() => router.push("/recovery")}
-          />
+          <GroupRow Icon={KeyRound} tone="accent" label="Recovery" detail="Encrypted Recovery Kit" onPress={() => router.push("/recovery")} />
+          <GroupRow Icon={RotateCw} tone="accent" label="Key rotation" detail={keyRotationDetail} onPress={() => router.push("/recovery")} />
           {hashLadder ? null : (
-            <SettingsRow
+            <GroupRow
               Icon={Smartphone}
-              iconColor="green"
-              label="Device Keys"
+              tone="mint"
+              label="Device keys"
               detail="Scoped ML-DSA keys for other devices"
               onPress={() => router.push("/devices")}
             />
           )}
-          <SettingsRow
-            Icon={AppWindow}
-            iconColor="gray"
-            label="Connected Apps"
-            detail="0 active sessions"
-            onPress={() => router.push("/(tabs)/apps")}
+        </SettingsGroup>
+
+        <SettingsGroup title="Network">
+          <GroupRow
+            Icon={Network}
+            tone="violet"
+            label="Network verification"
+            detail={`Chain ${snapshot.chainId}, system contracts`}
+            onPress={() => router.push("/network-verification")}
           />
-          <SettingsRow
+          <GroupRow Icon={Activity} tone="violet" label="Bridge readiness" detail="Not available in the wallet yet" onPress={() => router.push("/bridge")} />
+        </SettingsGroup>
+
+        <SettingsGroup title="Apps">
+          <GroupRow Icon={AppWindow} tone="violet" label="Connected apps" detail="0 active sessions" onPress={() => router.push("/(tabs)/apps")} />
+          <GroupRow
             Icon={AlertTriangle}
-            iconColor="orange"
-            label="Approval Risk"
+            tone="coral"
+            label="Approval risk"
             detail="No live approvals indexed"
             onPress={() => router.push("/(tabs)/apps")}
           />
-          <SettingsRow
-            Icon={Activity}
-            iconColor="green"
-            label="Bridge Readiness"
-            detail="Not available in the wallet yet"
-            onPress={() => router.push("/bridge")}
-          />
-          <SettingsRow
-            Icon={Code2}
-            iconColor="gray"
-            label="Developer Mode"
-            detail="Hidden by default"
-            onPress={() => router.push("/developer-mode")}
-          />
-          <SettingsRow
-            Icon={Settings}
-            iconColor="gray"
-            label="Settings"
-            detail="Network, security, reset wallet"
-            onPress={() => router.push("/settings" as Href)}
-          />
-        </View>
+        </SettingsGroup>
+
+        <SettingsGroup title="More">
+          <GroupRow Icon={Code2} tone="raised" label="Developer mode" detail="Hidden by default" onPress={() => router.push("/developer-mode")} />
+          <GroupRow Icon={Settings} tone="raised" label="Settings" detail="Network, security, reset wallet" onPress={() => router.push("/settings" as Href)} />
+        </SettingsGroup>
       </View>
     </PageContainer>
   );

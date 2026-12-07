@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { ChevronDown, ChevronUp } from "lucide-react-native";
+import { AppWindow, Fuel, Globe, KeyRound, ListChecks, ShieldCheck, UserRound, Wrench } from "lucide-react-native";
 import type { Hex } from "@minerva/core";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
 import { Text } from "@/components/Text";
-import { Card } from "@/components/Card";
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
-import { Row } from "@/components/Row";
 import { WarningCard } from "@/components/WarningCard";
+import { DetailRow, SectionLabel, shortAddress } from "@/components/bold/send/parts";
+import { AcknowledgeBox, ChangeList, ChecksPassed, FeeChoices, Fold, ReviewHero, type ChangeItem } from "@/components/bold/send/ReviewParts";
 import { colors } from "@minerva/ui-tokens";
 import {
   buildTransactionReview,
@@ -20,6 +20,8 @@ import {
   formatTokenUnits,
   isValidEvmAddress,
   parseNativeAmountToWei,
+  simulateWithWalletApi,
+  type WalletApiSimulation,
   type MinervaFeeCaps,
   type MinervaFeeLevel,
   type MinervaFeeOption,
@@ -29,6 +31,7 @@ import { useAccountSnapshot } from "@/hooks/useAccountSnapshot";
 import { listContacts, type Contact } from "@/lib/addressBook";
 import { getDappRequest, isDappRequestOpen, rejectDappRequest, resolveDappRequest } from "@/lib/dapp/requestBridge";
 import { HASH_LADDER_NO_REPLACEMENT_TEXT, HashLadderPendingError, hashLadderMaxFeeWei } from "@/lib/hashLadder";
+import { formatUsd, useMrvPrice } from "@/lib/prices";
 
 type FeeChoice = MinervaFeeLevel | "custom";
 
@@ -96,6 +99,9 @@ export default function TransactionReview() {
   const hashLadder = snapshot.keyType === "hash-ladder";
   const [hashLadderFeeWei, setHashLadderFeeWei] = useState<bigint | undefined>();
   const [earlierPending, setEarlierPending] = useState(false);
+  // Second opinion from the Minerva wallet API (mainnet only). Advisory: shown as extra cards,
+  // never part of what blocks or allows confirmation.
+  const [apiSim, setApiSim] = useState<WalletApiSimulation | undefined>();
 
   const missingRequired = !target || parsedValueWei === undefined || (parsedValueWei <= 0n && !contractCall);
 
@@ -138,6 +144,19 @@ export default function TransactionReview() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot.simulateTransfer, target, parsedValueWei, data, missingRequired]);
+
+  useEffect(() => {
+    setApiSim(undefined);
+    const from = snapshot.activeAddress;
+    if (missingRequired || !target || !from || parsedValueWei === undefined) return;
+    let active = true;
+    void simulateWithWalletApi(snapshot.account.chainId, { from, to: target, valueWei: parsedValueWei, data }).then((result) => {
+      if (active) setApiSim(result);
+    });
+    return () => {
+      active = false;
+    };
+  }, [snapshot.account.chainId, snapshot.activeAddress, target, parsedValueWei, data, missingRequired]);
 
   useEffect(() => {
     if (!target) return;
@@ -288,46 +307,156 @@ export default function TransactionReview() {
     }
   };
 
+  // ---- display only: everything below reads the values computed above ----
+  const price = useMrvPrice(snapshot.account.chainId);
+  const appName = dapp ? params.appName ?? dapp.meta.name ?? dapp.meta.origin : undefined;
+  const nativeLogo = "mrv";
+  const amountHeadline = Boolean(token) || !contractCall || (parsedValueWei ?? 0n) > 0n;
+  const headline = amountHeadline ? amountLabel : review.action;
+  const heroLines: string[] = [];
+  if (amountHeadline && contractCall && !token) heroLines.push(review.action);
+  else if (recipientForDisplay) heroLines.push(`To ${shortAddress(recipientForDisplay)}`);
+  if (!token && price && parsedValueWei !== undefined && parsedValueWei > 0n) heroLines.push(`≈ ${formatUsd((Number(parsedValueWei) / 1e18) * price.usd)}`);
+  if (!amountHeadline && review.call) heroLines.push(review.call.summary);
+
+  // Coins leaving the account (coral) and, for a plain or token transfer, what the other side gets (mint).
+  const changeItems: ChangeItem[] = [];
+  review.balanceChanges
+    .filter((change) => change.kind !== "fee")
+    .forEach((change, i) => {
+      const logo = change.kind === "value" ? nativeLogo : change.asset;
+      changeItems.push({ key: `out-${i}`, direction: "out", caption: "You send", amount: change.label, logo });
+      changeItems.push({
+        key: `in-${i}`,
+        direction: "in",
+        caption: change.kind === "value" && contractCall ? "Contract gets" : "They get",
+        amount: change.label.replace(/^−/, "+"),
+        logo,
+      });
+    });
+
+  const signatureLabel = hashLadder ? "MHL-1 hash-based signature" : "ML-DSA PQ signature";
+  const nonceLabel = snapshot.pqAccount?.nativeTransactionNonce ?? snapshot.pqAccount?.nonce;
+  const simulationColor = simulating ? undefined : review.simulation.state === "ok" ? colors.mint : review.simulation.state === "reverts" ? colors.coral : undefined;
+  const allClear =
+    !simulating && review.simulation.state === "ok" && review.warnings.length === 0 && !insufficient && !missingRequired;
+  const feeLevels = (["slow", "normal", "fast"] as const).map((level) => {
+    const option = feeOptions.find((o) => o.level === level);
+    return {
+      key: level as FeeChoice,
+      label: level.charAt(0).toUpperCase() + level.slice(1),
+      sub: option ? `${formatBalanceWei(option.gasFeeCap * (sim?.gasEstimate ?? 1n), 6)}` : "…",
+    };
+  });
+
   return (
     <PageContainer>
-      <PageHeader title="Review" showBack centerTitle />
+      <PageHeader title="Review" showBack centerTitle trailing={<View className="w-11" />} />
 
-      <View className="gap-5">
-        <View className="items-center">
-          <Badge label={dapp ? "App request" : snapshot.account.security.mode} />
-        </View>
-        <Text variant="body" muted className="text-center">
-          {dapp
-            ? `${params.appName ?? dapp.meta.name ?? dapp.meta.origin} asks ${snapshot.activeAccount?.label ?? "your account"} to sign this on ${snapshot.chainName}.`
-            : `This transaction is validated by your Minerva smart account on ${snapshot.chainName}.`}
-        </Text>
-
-        <Card>
-          <Text variant="caption" muted weight="medium" className="uppercase tracking-wider">
-            Action
-          </Text>
-          <Text variant="body-lg" weight="semibold" className="mt-1">
-            {review.action}
-          </Text>
-          <View className="mt-4">
-            <Row label="From" value={snapshot.activeAccount?.label ?? "Minerva Account"} showChevron={false} />
-            <Row label="To" value={recipientForDisplay ? `${recipientForDisplay.slice(0, 6)}…${recipientForDisplay.slice(-4)}` : "Missing"} showChevron={false} />
-            {token && target ? <Row label="Token contract" value={`${target.slice(0, 6)}…${target.slice(-4)}`} showChevron={false} /> : null}
-            <Row label="Amount" value={amountLabel} showChevron={false} />
-            <Row label="Network" value={snapshot.chainName} showChevron={false} />
-            <Row label="Max fee" value={feeValue} showChevron={false} />
-            <Row label="Simulation" value={simulating ? "Simulating…" : review.simulation.label} showChevron={false} />
-            <Row label="Balance change" value={review.balanceChanges.length === 0 ? "—" : review.balanceChanges.map((c) => c.label).join(", ")} showChevron={false} />
-            <Row label="Contract call" value={review.call ? `${review.call.name}: ${review.call.summary}` : "None"} showChevron={false} />
-            <Row label="Approvals" value={review.approval ? (review.approval.unlimited ? "Unlimited" : review.approval.amountWei.toString()) : "None"} showChevron={false} />
-            <Row label="Requesting app" value={review.requestingApp} showChevron={false} />
-            <Row label="Recipient type" value={contractLabel} showChevron={false} />
-            <Row label="Validation" value={hashLadder ? "MHL-1 hash-based signature" : "ML-DSA PQ signature"} showChevron={false} last />
+      <View className="gap-4">
+        {dapp ? (
+          <View className="flex-row items-center gap-3 bg-mv-panel rounded-lg p-3.5">
+            <View className="w-10 h-10 rounded-md items-center justify-center" style={{ backgroundColor: "rgba(124,108,255,0.18)" }}>
+              <AppWindow size={20} color={colors.violetSoft} strokeWidth={2.2} />
+            </View>
+            <Text variant="body" className="flex-1">
+              <Text variant="body" weight="bold">
+                {appName}
+              </Text>{" "}
+              asks {snapshot.activeAccount?.label ?? "your account"} to sign this on {snapshot.chainName}.
+            </Text>
           </View>
-          <Text variant="caption" muted className="mt-3">
+        ) : null}
+
+        <ReviewHero
+          logo={token ? token.symbol : nativeLogo}
+          headline={headline}
+          large={amountHeadline}
+          lines={heroLines}
+          badge={<Badge label={dapp ? "App request" : snapshot.account.security.mode} />}
+        />
+
+        <View className="gap-2">
+          <SectionLabel>What will change</SectionLabel>
+          {changeItems.length > 0 ? (
+            <ChangeList
+              items={changeItems}
+              footer={
+                <DetailRow Icon={Fuel} label="Network fee, at most" value={feeValue} last />
+              }
+            />
+          ) : (
+            <View className="bg-mv-panel rounded-lg px-3.5 py-1">
+              <View className="py-3" style={{ borderBottomWidth: 1, borderBottomColor: colors.line }}>
+                <Text variant="body" muted>
+                  {review.approval ? "No coins move now. This gives a contract permission to spend a token." : "No coins leave your account except the fee."}
+                </Text>
+              </View>
+              {review.approval ? (
+                <DetailRow label="Approval" value={review.approval.unlimited ? "Unlimited" : review.approval.amountWei.toString()} valueColor={review.approval.unlimited ? colors.warn : undefined} />
+              ) : null}
+              <DetailRow Icon={Fuel} label="Network fee, at most" value={feeValue} last />
+            </View>
+          )}
+        </View>
+
+        <View className="bg-mv-panel rounded-lg px-3.5 py-0.5">
+          <DetailRow
+            Icon={UserRound}
+            label="To"
+            detail={contractLabel}
+            value={recipientForDisplay ? shortAddress(recipientForDisplay) : "Missing"}
+            valueColor={recipientForDisplay ? undefined : colors.coral}
+          />
+          {token && target ? <DetailRow label="Token contract" value={shortAddress(target)} /> : null}
+          <DetailRow Icon={KeyRound} label="From" value={snapshot.activeAccount?.label ?? "Minerva Account"} />
+          <DetailRow Icon={Globe} label="Network" value={snapshot.chainName} />
+          {dapp ? <DetailRow label="Requesting app" value={review.requestingApp} /> : null}
+          {review.call ? <DetailRow label="Contract call" value={`${review.call.name}: ${review.call.summary}`} /> : null}
+          {review.approval && changeItems.length > 0 ? (
+            <DetailRow label="Approvals" value={review.approval.unlimited ? "Unlimited" : review.approval.amountWei.toString()} />
+          ) : null}
+          <DetailRow Icon={ShieldCheck} label="Simulation" value={simulating ? "Simulating…" : review.simulation.label} valueColor={simulationColor} last />
+        </View>
+
+        <View className="gap-2">
+          <SectionLabel Icon={ListChecks}>Checks</SectionLabel>
+          {allClear ? <ChecksPassed text="Simulated before you sign. No risks found for this recipient." /> : null}
+          {review.warnings.map((warning) => (
+            <WarningCard key={warning.id} severity={warning.severity} title={warning.title} detail={warning.detail} />
+          ))}
+          {apiSim && !apiSim.success && !willRevert ? (
+            <WarningCard severity="critical" title="The Minerva simulation says this would fail" detail={apiSim.revert ?? "The transaction reverted when simulated against the latest block."} />
+          ) : null}
+          {apiSim?.risk.map((risk) => (
+            <WarningCard
+              key={`api-${risk.id}`}
+              severity={risk.severity === "danger" ? "critical" : risk.severity === "warning" ? "review" : "info"}
+              title={risk.title}
+              detail={risk.detail}
+            />
+          ))}
+          {criticalRisks.length > 0 && !willRevert ? (
+            <AcknowledgeBox checked={acknowledged} onToggle={() => setAcknowledged((a) => !a)} label="I checked the recipient and accept the risk" />
+          ) : null}
+          {missingRequired ? (
+            <WarningCard severity="critical" title="Missing transaction details" detail="Return to Send and enter a valid recipient and amount before reviewing." />
+          ) : null}
+          {insufficient ? (
+            <WarningCard severity="warning" title="Insufficient funds" detail={`Balance ${formatBalanceWei(sim?.senderBalanceBeforeWei ?? 0n)} ${nativeSymbol} can't cover value + fee.`} />
+          ) : null}
+          {watchOnly ? (
+            <WarningCard severity="review" title="Watch-only account" detail="This account cannot sign. Switch to a key-backed account." />
+          ) : !walletUnlocked ? (
+            <WarningCard severity="review" title="Unlock required" detail="Unlock Minerva Wallet before signing this PQ transaction." />
+          ) : null}
+          {submitError || snapshot.pqTxStatus === "error" ? (
+            <WarningCard severity="review" title={earlierPending ? "Earlier transaction still pending" : "PQ transaction failed"} detail={submitError ?? snapshot.pqTxError ?? "Fund and deploy the Minerva Account before confirming."} />
+          ) : null}
+          <Text variant="caption" muted className="px-1">
             {review.disclaimer}
           </Text>
-        </Card>
+        </View>
 
         {hashLadder ? (
           <WarningCard
@@ -336,117 +465,65 @@ export default function TransactionReview() {
             detail={`The wallet sets one fee with headroom for this transaction. ${HASH_LADDER_NO_REPLACEMENT_TEXT}`}
           />
         ) : (
-        <Card>
-          <Text variant="caption" muted weight="medium" className="uppercase tracking-wider">
-            Network fee
-          </Text>
-          <View className="flex-row gap-2 mt-3">
-            {(["slow", "normal", "fast"] as const).map((level) => {
-              const option = feeOptions.find((o) => o.level === level);
-              const selected = feeChoice === level;
-              return (
-                <Pressable
-                  key={level}
-                  onPress={() => setFeeChoice(level)}
-                  className={`flex-1 rounded-md border px-2 py-2 items-center ${selected ? "border-mv-line-strong bg-mv-panel" : "border-mv-line"}`}
-                >
-                  <Text variant="caption" weight="medium" className="capitalize">
-                    {level}
-                  </Text>
-                  <Text variant="caption" muted numberOfLines={1}>
-                    {option ? `${formatBalanceWei(option.gasFeeCap * (sim?.gasEstimate ?? 1n), 6)}` : "…"}
-                  </Text>
-                </Pressable>
-              );
-            })}
-            <Pressable
-              onPress={() => setFeeChoice("custom")}
-              className={`flex-1 rounded-md border px-2 py-2 items-center ${feeChoice === "custom" ? "border-mv-line-strong bg-mv-panel" : "border-mv-line"}`}
-            >
-              <Text variant="caption" weight="medium">
-                Custom
-              </Text>
-              <Text variant="caption" muted>
-                gwei
-              </Text>
-            </Pressable>
-          </View>
-          {feeChoice === "custom" ? (
-            <View className="mt-3">
+          <View className="bg-mv-panel rounded-lg p-3.5 gap-3">
+            <SectionLabel Icon={Fuel}>Network fee</SectionLabel>
+            <FeeChoices
+              options={[...feeLevels, { key: "custom" as FeeChoice, label: "Custom", sub: "gwei" }]}
+              selected={feeChoice}
+              onSelect={setFeeChoice}
+            />
+            {feeChoice === "custom" ? (
               <Input label="Max fee per gas (gwei)" placeholder="e.g. 2" value={customGwei} onChangeText={setCustomGwei} keyboardType="decimal-pad" />
-            </View>
-          ) : null}
-          <Text variant="caption" muted className="mt-3">
-            Fee caps bound what the envelope can pay per gas; the node charges the base fee plus tip, never more than the cap.
-          </Text>
-        </Card>
+            ) : null}
+            <Text variant="caption" muted>
+              You never pay more than the cap. The network charges its base fee plus the tip.
+            </Text>
+          </View>
         )}
 
-        {review.warnings.map((warning) => (
-          <WarningCard key={warning.id} severity={warning.severity} title={warning.title} detail={warning.detail} />
-        ))}
-        {criticalRisks.length > 0 && !willRevert ? (
-          <Pressable onPress={() => setAcknowledged((a) => !a)}>
-            <Card className={acknowledged ? "border-mv-line-strong" : undefined}>
-              <Text variant="body" weight="medium">
-                {acknowledged ? "☑" : "☐"} I checked the recipient and accept the risk
-              </Text>
-            </Card>
-          </Pressable>
-        ) : null}
-        {missingRequired ? (
-          <WarningCard severity="critical" title="Missing transaction details" detail="Return to Send and enter a valid recipient and amount before reviewing." />
-        ) : null}
-        {insufficient ? (
-          <WarningCard severity="warning" title="Insufficient funds" detail={`Balance ${formatBalanceWei(sim?.senderBalanceBeforeWei ?? 0n)} ${nativeSymbol} can't cover value + fee.`} />
-        ) : null}
-        {watchOnly ? (
-          <WarningCard severity="review" title="Watch-only account" detail="This account cannot sign. Switch to a key-backed account." />
-        ) : !walletUnlocked ? (
-          <WarningCard severity="review" title="Unlock required" detail="Unlock Minerva Wallet before signing this PQ transaction." />
-        ) : null}
-        {submitError || snapshot.pqTxStatus === "error" ? (
-          <WarningCard severity="review" title={earlierPending ? "Earlier transaction still pending" : "PQ transaction failed"} detail={submitError ?? snapshot.pqTxError ?? "Fund and deploy the Minerva Account before confirming."} />
-        ) : null}
+        <Fold title="Technical details" Icon={Wrench} open={advanced} onToggle={() => setAdvanced((a) => !a)}>
+          <DetailRow label="Signature" value={signatureLabel} />
+          <DetailRow label="Recipient type" value={contractLabel} />
+          <DetailRow label="Account nonce" value={nonceLabel ?? "—"} />
+          <DetailRow label="Requesting app" value={review.requestingApp} />
+          <DetailRow label="Contract call" value={review.call ? `${review.call.name}: ${review.call.summary}` : "None"} />
+          <DetailRow label="Approvals" value={review.approval ? (review.approval.unlimited ? "Unlimited" : review.approval.amountWei.toString()) : "None"} />
+          <DetailRow label="Balance change" value={review.balanceChanges.length === 0 ? "—" : review.balanceChanges.map((c) => c.label).join(", ")} />
+          <DetailRow label="Account" value={snapshot.accountReady ? snapshot.account.address : "Loading"} mono />
+          <DetailRow label="Target" value={target ?? "—"} mono />
+          <DetailRow label="Value (wei)" value={parsedValueWei?.toString() ?? "—"} />
+          <DetailRow label="Calldata" value={data === "0x" ? "none" : `${data.slice(0, 18)}… (${(data.length - 2) / 2} bytes)`} />
+          <DetailRow label="Deployment" value={snapshot.deploymentLabel} />
+          <DetailRow label="Gas estimate" value={sim?.gasEstimate !== undefined ? sim.gasEstimate.toString() : "—"} />
+          <DetailRow label="Gas price" value={sim?.gasPriceWei !== undefined ? `${sim.gasPriceWei.toString()} wei` : "—"} />
+          <DetailRow
+            label="Fee caps"
+            value={hashLadder ? "set by the wallet core (no bump)" : selectedFee ? `tip ${selectedFee.gasTipCap.toString()} / cap ${selectedFee.gasFeeCap.toString()} wei` : "node estimate"}
+          />
+          <DetailRow label="Total out" value={sim ? `${formatBalanceWei(sim.totalOutWei)} ${nativeSymbol}` : "—"} />
+          <DetailRow label="Precompile" value={hashLadder ? "none (MHL-1 verified by consensus)" : snapshot.isMinervaDevnet ? "0x0000…4D00" : "n/a"} last />
+        </Fold>
 
-        <Pressable onPress={() => setAdvanced((a) => !a)} className="flex-row items-center gap-2 py-2">
-          <Text variant="body" weight="medium">
-            Advanced details
+        <View className="flex-row items-center justify-center gap-2 px-4">
+          {hashLadder ? <KeyRound size={14} color={colors.textMuted} strokeWidth={2.2} /> : <ShieldCheck size={14} color={colors.textMuted} strokeWidth={2.2} />}
+          <Text variant="caption" muted className="text-center" style={{ fontSize: 12 }}>
+            {hashLadder ? "Signed with a hash-based MHL-1 key" : "Signed with a quantum-safe ML-DSA-65 key"} on {snapshot.chainName}
           </Text>
-          {advanced ? <ChevronUp size={16} color={colors.text} /> : <ChevronDown size={16} color={colors.text} />}
-        </Pressable>
-        {advanced ? (
-          <Card>
-            <Row label="Account" value={snapshot.accountReady ? snapshot.account.address : "Loading"} showChevron={false} />
-            <Row label="Target" value={target ?? "—"} showChevron={false} />
-            <Row label="Value (wei)" value={parsedValueWei?.toString() ?? "—"} showChevron={false} />
-            <Row label="Calldata" value={data === "0x" ? "none" : `${data.slice(0, 18)}… (${(data.length - 2) / 2} bytes)`} showChevron={false} />
-            <Row label="Deployment" value={snapshot.deploymentLabel} showChevron={false} />
-            <Row label="Gas estimate" value={sim?.gasEstimate !== undefined ? sim.gasEstimate.toString() : "—"} showChevron={false} />
-            <Row label="Gas price" value={sim?.gasPriceWei !== undefined ? `${sim.gasPriceWei.toString()} wei` : "—"} showChevron={false} />
-            <Row
-              label="Fee caps"
-              value={hashLadder ? "set by the wallet core (no bump)" : selectedFee ? `tip ${selectedFee.gasTipCap.toString()} / cap ${selectedFee.gasFeeCap.toString()} wei` : "node estimate"}
-              showChevron={false}
-            />
-            <Row label="Total out" value={sim ? `${formatBalanceWei(sim.totalOutWei)} ${nativeSymbol}` : "—"} showChevron={false} />
-            <Row label="Precompile" value={hashLadder ? "none (MHL-1 verified by consensus)" : snapshot.isMinervaDevnet ? "0x0000…4D00" : "n/a"} showChevron={false} last />
-          </Card>
-        ) : null}
+        </View>
 
-        <View className="flex-row gap-3">
-          <Button variant="secondary" className="flex-1" onPress={reject}>
-            Reject
-          </Button>
+        <View className="gap-1.5">
           {!walletUnlocked && !watchOnly ? (
-            <Button className="flex-1" onPress={() => router.push("/unlock")}>
+            <Button size="block" onPress={() => router.push("/unlock")}>
               Unlock
             </Button>
           ) : (
-            <Button className="flex-1" onPress={confirm} disabled={blockConfirm}>
-              {snapshot.pqTxStatus === "requesting" ? "Signing PQ" : simulating ? "Simulating" : "Confirm"}
+            <Button size="block" onPress={confirm} disabled={blockConfirm}>
+              {snapshot.pqTxStatus === "requesting" ? "Signing…" : simulating ? "Simulating…" : dapp ? "Confirm" : "Confirm and send"}
             </Button>
           )}
+          <Button size="block" variant="tertiary" onPress={reject}>
+            {dapp ? "Reject" : "Cancel"}
+          </Button>
         </View>
       </View>
     </PageContainer>

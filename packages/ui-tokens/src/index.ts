@@ -18,49 +18,65 @@
  */
 
 export const colors = {
-  // Surfaces (dark, from website @theme).
-  background: "#06071a", // mv-black — root background (Minerva navy, from the brand mark)
-  ink: "#0b0d26", // mv-ink — nested surfaces, inputs, sheets
-  panel: "#10132f", // mv-panel — cards, hero containers
+  // Bold and playful direction (2026-12-06): deep violet-black surfaces, one loud accent in the
+  // gold of the MRV coin, soft violet / mint / coral as supporting tints. Design canvas:
+  // https://claude.ai/artifact/Be3WrQLSd8ahmnz38M2s83 (row "B refined").
+
+  // Surfaces.
+  background: "#0f0d16", // app background
+  ink: "#1b1824", // inputs, sheets, nested surfaces
+  panel: "#1b1824", // cards
+  raised: "#2a2536", // chips, icon tiles and controls on a card
+  nav: "#26222f", // floating tab bar
 
   // Text.
-  text: "#e1e5fb", // mv-bone — primary text, primary CTA fill (Minerva lavender)
-  textMuted: "#8f95c4", // mv-mist — muted text, inactive icons
+  text: "#f6f3ff", // primary text
+  textMuted: "#a8a1c4", // secondary text, inactive icons
 
-  // Hairlines.
-  line: "rgba(225,229,251,0.10)", // mv-line — default 1px divider
-  lineStrong: "rgba(225,229,251,0.22)", // mv-line-strong — emphasized outline
-  spark: "#ffffff", // mv-spark — focus ring, selection bg
+  // Hairlines (used sparingly: the bold look separates by surface, not by line).
+  line: "rgba(246,243,255,0.08)",
+  lineStrong: "rgba(246,243,255,0.16)",
+  spark: "#ffffff", // focus ring
 
-  // Wallet-only alert hairlines (the website itself has no alerts).
-  // Used as 1–2px accent borders / left bars, never as filled backgrounds.
-  warn: "#E07A4A",
-  crit: "#F25C5C",
+  // Accent: the one loud colour. Primary buttons, the balance card, the active tab.
+  accent: "#f2c14e",
+  accentInk: "#1a1408", // text and icons on the accent
+  accentPressed: "#d9a93a",
+
+  // Supporting tints for icon tiles, avatars and states.
+  violet: "#7c6cff",
+  violetSoft: "#a99eff",
+  mint: "#7ee2b8", // gains, success
+  coral: "#ff9f7a", // losses, outgoing
+
+  // Alerts.
+  warn: "#f2a65a",
+  crit: "#ff6b6b",
 
   // Legacy aliases retained for backward compatibility with screens that still
   // reference the Phase 1–3 names. Resolved against the new palette.
-  surface: "#10132f", // → panel
-  surfaceStrong: "#0b0d26", // → ink
-  primary: "#e1e5fb", // → bone (primary CTA fill)
-  primaryPressed: "#c3c9ef",
-  divider: "rgba(225,229,251,0.10)", // → line
+  surface: "#1b1824", // → panel
+  surfaceStrong: "#2a2536", // → raised
+  primary: "#f2c14e", // → accent (primary CTA fill)
+  primaryPressed: "#d9a93a",
+  divider: "rgba(246,243,255,0.08)", // → line
 
   // Legacy sub-objects retained so non-hero screens still compile. All
   // values resolve into the Phase 4 monochrome palette; the screens render
   // visually consistent with the new theme even though they reference old keys.
   badge: {
-    positive: "#e1e5fb", // → bone
-    review: "#ffffff", // → spark
-    warning: "#E07A4A", // → warn
-    neutral: "rgba(225,229,251,0.22)", // → line-strong
+    positive: "#7ee2b8", // → mint
+    review: "#f2c14e", // → accent
+    warning: "#f2a65a", // → warn
+    neutral: "rgba(246,243,255,0.16)", // → line-strong
   },
   hero: {
-    green: "#10132f", // → panel
-    yellow: "#10132f", // → panel
-    dark: "#10132f", // → panel
+    green: "#1b1824", // → panel
+    yellow: "#1b1824", // → panel
+    dark: "#1b1824", // → panel
   },
-  warningSoft: "#10132f", // → panel
-  warningStrong: "#E07A4A", // → warn
+  warningSoft: "#1b1824", // → panel
+  warningStrong: "#f2a65a", // → warn
 } as const;
 
 export const spacing = {
@@ -80,13 +96,14 @@ export const spacing = {
 } as const;
 
 export const radius = {
-  sm: 6,
-  md: 10,
-  lg: 14,
-  xl: 18,
+  sm: 8,
+  md: 14,
+  lg: 20,
+  xl: 24,
+  xxl: 28,
   pill: 999,
-  qrFrame: 18,
-  heroCard: 16,
+  qrFrame: 32,
+  heroCard: 28,
 } as const;
 
 export const typography = {
@@ -142,19 +159,23 @@ export const layout = {
 
 // Tab bar — bone-pill active treatment on black.
 export const tabBar = {
-  height: 72,
-  pillWidth: 96,
-  pillHeight: 32,
-  pillRadius: 999,
-  iconSize: 22,
+  // Floating rounded bar with a gold tile behind the active icon.
+  height: 66,
+  floatInset: 16,
+  floatBottom: 18,
+  radius: 22,
+  pillWidth: 40,
+  pillHeight: 30,
+  pillRadius: 12,
+  iconSize: 20,
   labelSize: 10,
-  activeBackground: colors.text, // mv-bone fill
-  activeIconColor: colors.background, // mv-black icon
-  activeLabelColor: colors.text, // mv-bone label below pill
-  inactiveIconColor: colors.textMuted, // mv-mist
+  activeBackground: colors.accent,
+  activeIconColor: colors.accentInk,
+  activeLabelColor: colors.text,
+  inactiveIconColor: colors.textMuted,
   inactiveLabelColor: colors.textMuted,
-  background: colors.background, // mv-black
-  borderTopColor: colors.line, // mv-line
+  background: colors.nav,
+  borderTopColor: "transparent",
 } as const;
 
 export const card = {
@@ -189,8 +210,8 @@ export const button = {
   radius: radius.pill,
   paddingX: 32,
   // Primary = bone fill (the website's selection-bg treatment).
-  primaryBackground: colors.text,
-  primaryColor: colors.background,
+  primaryBackground: colors.accent,
+  primaryColor: colors.accentInk,
   // Secondary = transparent + 1px line-strong outline.
   secondaryBackground: "transparent",
   secondaryColor: colors.text,

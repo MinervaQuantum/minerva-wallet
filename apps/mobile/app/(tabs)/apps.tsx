@@ -1,15 +1,15 @@
 import { Pressable, View } from "react-native";
 import { router } from "expo-router";
-import { Compass, Globe, Link2, Trash2 } from "lucide-react-native";
+import { Bookmark, Compass, Globe, Link2, QrCode, Trash2 } from "lucide-react-native";
 import { colors } from "@minerva/ui-tokens";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
 import { Text } from "@/components/Text";
-import { Card } from "@/components/Card";
-import { Row } from "@/components/Row";
-import { Button } from "@/components/Button";
 import { Badge } from "@/components/Badge";
 import { WarningCard } from "@/components/WarningCard";
+import { IconTile } from "@/components/bold/IconTile";
+import { ActionButton } from "@/components/bold/settings/ActionButton";
+import { GroupRow, SettingsGroup } from "@/components/bold/settings/SettingsGroup";
 import { ConnectedSiteRow } from "@/components/dapp/ConnectedSiteRow";
 import { hostOf, removeBookmark, SUGGESTED_LINKS } from "@/lib/dapp/bookmarks";
 import { removeDappSession } from "@/lib/dapp/sessions";
@@ -45,13 +45,13 @@ export default function Apps() {
       <PageHeader title="Apps" />
 
       <View className="gap-5">
-        <Card hero>
+        <View className="bg-mv-panel rounded-xxl p-5 gap-4">
           <View className="flex-row items-center gap-3">
-            <View className="w-12 h-12 rounded-pill bg-mv-ink border border-mv-line items-center justify-center">
-              <Compass size={22} color={colors.text} />
+            <View className="w-14 h-14 rounded-lg bg-mv-accent items-center justify-center">
+              <Compass size={28} color={colors.accentInk} strokeWidth={2.4} />
             </View>
             <View className="flex-1">
-              <Text variant="title" weight="semibold">
+              <Text variant="title" weight="bold">
                 Dapp browser
               </Text>
               <Text variant="caption" muted>
@@ -59,57 +59,52 @@ export default function Apps() {
               </Text>
             </View>
           </View>
-          <Text variant="body" muted className="mt-4">
-            Sites see a Minerva Wallet provider (EIP-1193 and EIP-6963). Connections, signatures and transactions are reviewed on this device
-            before anything is shared or sent.
+          <Text variant="body" muted>
+            Sites see a Minerva Wallet provider (EIP-1193 and EIP-6963). You review every connection, signature and transaction on this
+            device before anything is shared or sent.
           </Text>
-          <View className="mt-4">
-            <Button size="block" onPress={() => openBrowser()}>
-              Open browser
-            </Button>
-          </View>
-        </Card>
+          <ActionButton label="Open browser" Icon={Compass} onPress={() => openBrowser()} />
+        </View>
 
-        <Card>
-          <Text variant="label" muted className="mb-2">
-            {bookmarks.length > 0 ? "Bookmarks" : "Suggested"}
-          </Text>
+        <SettingsGroup title={bookmarks.length > 0 ? "Bookmarks" : "Suggested"}>
           {bookmarks.length > 0
-            ? bookmarks.map((bookmark, index) => (
-                <Row
+            ? bookmarks.map((bookmark) => (
+                <GroupRow
                   key={bookmark.url}
+                  Icon={Bookmark}
+                  tone="accent"
                   label={bookmark.title}
                   detail={hostOf(bookmark.url)}
                   onPress={() => openBrowser(bookmark.url)}
+                  chevron={false}
                   trailing={
-                    <Pressable onPress={() => void removeBookmark(bookmark.url)} accessibilityLabel={`Remove bookmark ${bookmark.title}`} className="w-8 h-8 items-center justify-center">
-                      <Trash2 size={16} color={colors.textMuted} />
+                    <Pressable
+                      onPress={() => void removeBookmark(bookmark.url)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove bookmark ${bookmark.title}`}
+                      className="w-11 h-11 rounded-md items-center justify-center active:bg-mv-raised"
+                    >
+                      <Trash2 size={18} color={colors.textMuted} strokeWidth={2.2} />
                     </Pressable>
                   }
-                  last={index === bookmarks.length - 1}
                 />
               ))
-            : SUGGESTED_LINKS.map((link, index) => (
-                <Row key={link.url} label={link.title} detail={link.detail} onPress={() => openBrowser(link.url)} last={index === SUGGESTED_LINKS.length - 1} />
+            : SUGGESTED_LINKS.map((link) => (
+                <GroupRow key={link.url} Icon={Globe} tone="violet" label={link.title} detail={link.detail} onPress={() => openBrowser(link.url)} />
               ))}
-        </Card>
+        </SettingsGroup>
 
-        <Card>
-          <View className="flex-row items-center justify-between mb-2">
-            <Text variant="label" muted>
-              Connected sites
-            </Text>
-            <Badge label={String(sessions.length)} color="neutral" />
-          </View>
+        <SettingsGroup title="Connected sites" trailing={<Badge label={String(sessions.length)} color="neutral" />}>
           {sessions.length === 0 ? (
-            <View className="flex-row items-center gap-3 py-2">
-              <Globe size={18} color={colors.textMuted} />
+            <View className="flex-row items-center gap-3 py-3">
+              <IconTile Icon={Globe} tone="raised" size={36} />
               <Text variant="body" muted className="flex-1">
-                No sites are connected. Approve a connection in the browser and it appears here.
+                No sites are connected. Approve a connection in the browser and it shows up here.
               </Text>
             </View>
           ) : (
-            sessions.map((session, index) => (
+            <View>
+              {sessions.map((session, index) => (
               <ConnectedSiteRow
                 key={session.origin}
                 name={session.name}
@@ -121,61 +116,67 @@ export default function Apps() {
                 onDisconnect={() => void removeDappSession(session.origin)}
                 last={index === sessions.length - 1}
               />
-            ))
+              ))}
+            </View>
           )}
-        </Card>
+        </SettingsGroup>
 
-        <Card>
-          <View className="flex-row items-center justify-between mb-2">
-            <Text variant="label" muted>
-              WalletConnect
-            </Text>
+        <SettingsGroup
+          title="WalletConnect"
+          trailing={
             <Badge
               label={!wc.configured ? "not configured" : wc.status === "ready" ? "ready" : wc.status === "error" ? "error" : wc.status}
               color={!wc.configured ? "neutral" : wc.status === "ready" ? "positive" : wc.status === "error" ? "warning" : "review"}
             />
-          </View>
+          }
+        >
           {!wc.configured ? (
-            <Text variant="body" muted>
-              WalletConnect is not configured in this build. Set EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID to pair with desktop dapps from this phone.
-            </Text>
+            <View className="flex-row items-start gap-3 py-3">
+              <IconTile Icon={Link2} tone="raised" size={36} />
+              <Text variant="body" muted className="flex-1">
+                WalletConnect is not set up in this build. Set EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID to pair with desktop dapps from this phone.
+              </Text>
+            </View>
           ) : (
-            <>
+            <View className="py-3 gap-3">
               {wc.status === "error" && wc.error ? <WarningCard severity="warning" title="WalletConnect could not start" detail={wc.error} /> : null}
               {wc.sessions.length === 0 ? (
-                <View className="flex-row items-center gap-3 py-2">
-                  <Link2 size={18} color={colors.textMuted} />
+                <View className="flex-row items-center gap-3">
+                  <IconTile Icon={Link2} tone="raised" size={36} />
                   <Text variant="body" muted className="flex-1">
                     No active WalletConnect sessions.
                   </Text>
                 </View>
               ) : (
-                wc.sessions.map((session, index) => (
-                  <ConnectedSiteRow
-                    key={session.topic}
-                    name={session.name}
-                    origin={session.url || "walletconnect"}
-                    iconUrl={session.iconUrl}
-                    source="walletconnect"
-                    detail={walletConnectChainNames(session.chainIds) || undefined}
-                    onDisconnect={() => void disconnectWalletConnectSession(session.topic).catch(() => undefined)}
-                    last={index === wc.sessions.length - 1}
-                  />
-                ))
+                <View>
+                  {wc.sessions.map((session, index) => (
+                    <ConnectedSiteRow
+                      key={session.topic}
+                      name={session.name}
+                      origin={session.url || "walletconnect"}
+                      iconUrl={session.iconUrl}
+                      source="walletconnect"
+                      detail={walletConnectChainNames(session.chainIds) || undefined}
+                      onDisconnect={() => void disconnectWalletConnectSession(session.topic).catch(() => undefined)}
+                      last={index === wc.sessions.length - 1}
+                    />
+                  ))}
+                </View>
               )}
-              <View className="mt-4">
-                <Button size="block" variant="secondary" onPress={() => router.push("/walletconnect-pair" as never)}>
-                  Scan or paste a WalletConnect code
-                </Button>
-              </View>
-            </>
+              <ActionButton
+                variant="secondary"
+                label="Scan or paste a WalletConnect code"
+                Icon={QrCode}
+                onPress={() => router.push("/walletconnect-pair" as never)}
+              />
+            </View>
           )}
-        </Card>
+        </SettingsGroup>
 
         <WarningCard
           severity="info"
           title="Desktop dapps"
-          detail="On a computer, the Minerva browser extension provides the wallet to dapps directly (EIP-6963). Use WalletConnect here to approve desktop requests from your phone instead."
+          detail="On a computer, the Minerva browser extension gives dapps the wallet directly (EIP-6963). Or use WalletConnect here to approve desktop requests from your phone."
         />
       </View>
     </PageContainer>

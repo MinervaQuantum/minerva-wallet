@@ -1,36 +1,33 @@
 import { View } from "react-native";
 import { router } from "expo-router";
+import { KeyRound, ShieldCheck, Wallet } from "lucide-react-native";
 import { PageContainer } from "@/components/PageContainer";
-import { PageHeader } from "@/components/PageHeader";
 import { Text } from "@/components/Text";
-import { Card } from "@/components/Card";
 import { Badge } from "@/components/Badge";
-import { Button } from "@/components/Button";
-import { Row } from "@/components/Row";
 import { WarningCard } from "@/components/WarningCard";
 import { AddressDisplay } from "@/components/AddressDisplay";
+import { AccountAvatar } from "@/components/bold/settings/AccountCard";
+import { ActionButton } from "@/components/bold/settings/ActionButton";
+import { GroupRow, SettingsGroup } from "@/components/bold/settings/SettingsGroup";
+import { StepHeader } from "@/components/bold/settings/StepHeader";
 import { useAccountSnapshot } from "@/hooks/useAccountSnapshot";
 
 export default function SetupSummary() {
   const snapshot = useAccountSnapshot();
   const { account } = snapshot;
+  const hashLadder = snapshot.keyType === "hash-ladder";
 
   return (
     <PageContainer>
-      <PageHeader title="You're all set" />
+      <StepHeader step={3} total={3} title="You're all set" intro="Here is your new Minerva Account." />
 
       <View className="gap-5">
-        <Text variant="body" muted>
-          Quick summary of your new Minerva Account.
-        </Text>
-        <Card>
-          <View className="flex-row items-center justify-between">
-            <Text variant="body" weight="semibold">
+        <View className="flex-row items-center gap-3 bg-mv-panel rounded-xl p-3">
+          <AccountAvatar kind={hashLadder ? "hash-ladder" : "mldsa65"} />
+          <View className="flex-1 gap-1">
+            <Text variant="body-lg" weight="bold" numberOfLines={1}>
               {account.label}
             </Text>
-            <Badge label={account.security.mode} />
-          </View>
-          <View className="mt-2">
             {snapshot.accountReady ? (
               <AddressDisplay address={account.address} />
             ) : (
@@ -39,22 +36,21 @@ export default function SetupSummary() {
               </Text>
             )}
           </View>
-          <View className="mt-4">
-            <Row label="Recovery" value="Recovery Kit not exported yet" showChevron={false} />
-            <Row label="Validation" value="ML-DSA PQ signature" showChevron={false} last />
-          </View>
-        </Card>
+          <Badge label={account.security.mode} />
+        </View>
+
+        <SettingsGroup>
+          <GroupRow Icon={KeyRound} tone="accent" label="Recovery" value="Kit not exported yet" />
+          <GroupRow Icon={ShieldCheck} tone="mint" label="Validation" value={hashLadder ? "MHL-1 hash-based signature" : "ML-DSA PQ signature"} />
+        </SettingsGroup>
+
         <WarningCard
           severity="review"
           title="Export a Recovery Kit next"
-          detail="The wallet is created. Export an encrypted Recovery Kit before moving significant funds."
+          detail="Your wallet is ready. Export an encrypted Recovery Kit before you move significant funds."
         />
-        <View className="flex-1" />
-        <View className="items-center">
-          <Button onPress={() => router.replace("/(tabs)/home")} disabled={!snapshot.accountReady}>
-            Continue to Home
-          </Button>
-        </View>
+
+        <ActionButton label="Continue to Home" Icon={Wallet} onPress={() => router.replace("/(tabs)/home")} disabled={!snapshot.accountReady} />
       </View>
     </PageContainer>
   );

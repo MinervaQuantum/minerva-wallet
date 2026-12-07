@@ -9,7 +9,7 @@ interface Props {
  *  over mv-black, replacing the SWallet white frame on white. */
 export function QrFrame({ children }: Props) {
   return (
-    <View className="self-center p-5 rounded-xl border-2 border-mv-bone bg-mv-black">
+    <View className="self-center p-5 rounded-xxl bg-mv-panel">
       {children}
     </View>
   );

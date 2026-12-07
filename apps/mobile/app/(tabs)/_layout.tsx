@@ -1,6 +1,6 @@
 import { View } from "react-native";
 import { Tabs } from "expo-router";
-import { Home, Activity, Wallet, AppWindow, Shield, type LucideIcon } from "lucide-react-native";
+import { Home, Activity, Wallet, AppWindow, HandCoins, Shield, type LucideIcon } from "lucide-react-native";
 import { tabBar, typography } from "@minerva/ui-tokens";
 
 interface PillIconProps {
@@ -38,19 +38,26 @@ export default function TabsLayout() {
         tabBarShowLabel: true,
         tabBarActiveTintColor: tabBar.activeLabelColor,
         tabBarInactiveTintColor: tabBar.inactiveLabelColor,
+        // Floating rounded bar over the content (screens leave pb-32 for it).
         tabBarStyle: {
-          borderTopColor: tabBar.borderTopColor,
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: tabBar.floatBottom,
+          marginHorizontal: tabBar.floatInset,
+          borderRadius: tabBar.radius,
+          borderTopWidth: 0,
           backgroundColor: tabBar.background,
           height: tabBar.height,
           paddingTop: 8,
-          paddingBottom: 12,
+          paddingBottom: 8,
+          elevation: 0,
         },
-        tabBarItemStyle: { gap: 4 },
+        tabBarItemStyle: { gap: 2 },
         tabBarLabelStyle: {
           fontSize: tabBar.labelSize,
-          fontFamily: typography.fontFamily.mono,
-          letterSpacing: 1.4,
-          textTransform: "uppercase",
+          fontFamily: typography.fontFamily.body,
+          fontWeight: "700",
         },
       }}
     >
@@ -80,6 +87,13 @@ export default function TabsLayout() {
         options={{
           title: "Apps",
           tabBarIcon: ({ focused }) => <PillIcon Icon={AppWindow} focused={focused} />,
+        }}
+      />
+      <Tabs.Screen
+        name="earn"
+        options={{
+          title: "Earn",
+          tabBarIcon: ({ focused }) => <PillIcon Icon={HandCoins} focused={focused} />,
         }}
       />
       <Tabs.Screen

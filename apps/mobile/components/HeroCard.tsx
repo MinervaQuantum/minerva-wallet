@@ -16,8 +16,8 @@ interface Props {
 /** Source: Minerva Network — all hero variants are mv-panel + mv-line, monochrome.
  *  tone="primary" deepens to mv-line-strong for the most-prominent hero on a screen. */
 export function HeroCard({ title, subtitle, tone, children, onPress }: Props) {
-  const borderClass = tone === "primary" || tone === "green" ? "border-mv-line-strong" : "border-mv-line";
-  const className = `rounded-xl p-5 bg-mv-panel border ${borderClass} flex-1 min-h-[140px]`;
+  // Bold direction: a filled card, no hairline. (Its text is light, so no gold fill here.)
+  const className = `rounded-xxl p-5 bg-mv-panel flex-1 min-h-[140px]`;
 
   const body = (
     <>

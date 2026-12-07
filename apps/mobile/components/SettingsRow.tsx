@@ -16,21 +16,25 @@ interface Props {
   accent?: boolean;
 }
 
-/** Source: Minerva Network — uniform mv-ink square with mv-line hairline,
- *  mv-bone icon, mv-bone label, mv-mist sub-label. iconColor accepted for
- *  API compat but does not change the visual (Phase 4 is monochrome). */
-export function SettingsRow({ Icon, label, detail, onPress, accent = false }: Props) {
-  const borderClass = accent ? "border-mv-line-strong" : "border-mv-line";
+/** Bold direction: a tinted icon tile (iconColor picks the tint), bold label, muted detail. */
+const tileTint: Record<IconColor, { bg: string; fg: string }> = {
+  green: { bg: "rgba(126,226,184,0.14)", fg: colors.mint },
+  orange: { bg: "rgba(255,159,122,0.14)", fg: colors.coral },
+  yellow: { bg: "rgba(242,193,78,0.14)", fg: colors.accent },
+  gray: { bg: "rgba(124,108,255,0.18)", fg: colors.violetSoft },
+};
+export function SettingsRow({ Icon, iconColor, label, detail, onPress, accent = false }: Props) {
+  const tint = tileTint[iconColor ?? (accent ? "yellow" : "gray")];
   return (
     <Pressable
       onPress={onPress}
       className="flex-row items-center gap-3 py-3 border-b border-mv-line"
     >
-      <View className={`w-11 h-11 rounded-md bg-mv-ink border ${borderClass} items-center justify-center`}>
-        <Icon size={20} color={colors.text} />
+      <View className="w-10 h-10 rounded-md items-center justify-center" style={{ backgroundColor: tint.bg }}>
+        <Icon size={20} color={tint.fg} strokeWidth={2.2} />
       </View>
       <View className="flex-1">
-        <Text variant="body-lg" weight="medium">
+        <Text variant="body-lg" weight="semibold">
           {label}
         </Text>
         {detail ? (

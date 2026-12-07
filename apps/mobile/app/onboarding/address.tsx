@@ -3,13 +3,10 @@ import { View } from "react-native";
 import { router } from "expo-router";
 import QRCode from "react-native-qrcode-svg";
 import { colors } from "@minerva/ui-tokens";
-import { Copy, Globe, Share2 } from "lucide-react-native";
+import { Copy, Globe, Info, Share2 } from "lucide-react-native";
 import { PageContainer } from "@/components/PageContainer";
-import { PageHeader } from "@/components/PageHeader";
 import { Text } from "@/components/Text";
-import { Card } from "@/components/Card";
 import { Badge } from "@/components/Badge";
-import { Button } from "@/components/Button";
 import { IconAction } from "@/components/IconAction";
 import { AddressDisplay } from "@/components/AddressDisplay";
 import { QrFrame } from "@/components/QrFrame";
@@ -19,8 +16,11 @@ import { CopySheet } from "@/components/sheets/CopySheet";
 import { WarningCard } from "@/components/WarningCard";
 import { useAccountSnapshot } from "@/hooks/useAccountSnapshot";
 import { copyText } from "@/lib/clipboard";
+import { IconTile } from "@/components/bold/IconTile";
+import { StepHeader } from "@/components/bold/settings/StepHeader";
+import { ActionButton } from "@/components/bold/settings/ActionButton";
 
-/** Source: SWallet `Receive.png` — first-time onboarding variant. */
+/** First-time view of the new account address (step 2 of 3). */
 export default function YourAddress() {
   const snapshot = useAccountSnapshot();
   const { account } = snapshot;
@@ -37,7 +37,7 @@ export default function YourAddress() {
 
   return (
     <PageContainer>
-      <PageHeader title="Your 0x Address" centerTitle />
+      <StepHeader step={2} total={3} title="Your 0x address" intro="Share it to receive MRV and tokens." />
 
       <View className="gap-6">
         <View className="items-center">
@@ -78,18 +78,15 @@ export default function YourAddress() {
           />
         ) : null}
 
-        <Card>
-          <Text variant="body" muted>
-            This is your Minerva smart account address. It uses a normal 0x format while Minerva's programmable
-            validation controls security underneath.
+        <View className="flex-row items-start gap-3 bg-mv-panel rounded-lg p-3.5">
+          <IconTile Icon={Info} tone="violet" size={36} />
+          <Text variant="body" muted className="flex-1">
+            This is your Minerva smart account. It looks like any 0x address, and Minerva's programmable validation
+            handles security underneath.
           </Text>
-        </Card>
-
-        <View className="items-center">
-          <Button onPress={() => router.push("/onboarding/summary")} disabled={!accountReady}>
-            Continue
-          </Button>
         </View>
+
+        <ActionButton label="Continue" onPress={() => router.push("/onboarding/summary")} disabled={!accountReady} />
 
       </View>
 

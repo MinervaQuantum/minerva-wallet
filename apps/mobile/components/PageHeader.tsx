@@ -1,7 +1,7 @@
 import { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { router } from "expo-router";
-import { ArrowLeft } from "lucide-react-native";
+import { ArrowLeft, type LucideIcon } from "lucide-react-native";
 import { Text } from "./Text";
 import { colors } from "@minerva/ui-tokens";
 
@@ -13,28 +13,34 @@ interface Props {
   onBack?: () => void;
   trailing?: ReactNode;
   centerTitle?: boolean;
+  /** Optional gold icon before the title. */
+  Icon?: LucideIcon;
 }
 
-/** Source: Minerva Network — back arrow + display title in mv-bone, optional mv-label eyebrow. */
-export function PageHeader({ title, eyebrow, showBack, onBack, trailing, centerTitle = false }: Props) {
+/** Bold direction: a rounded back tile and a bold display title. The eyebrow ("03 / TRANSFER")
+ *  is kept in the API for callers but no longer drawn. */
+export function PageHeader({ title, eyebrow: _eyebrow, showBack, onBack, trailing, centerTitle = false, Icon }: Props) {
   const handleBack = onBack ?? (() => router.back());
   return (
     <View className="mb-4">
       <View className="flex-row items-center min-h-row-comfy">
         {showBack ? (
-          <Pressable onPress={handleBack} className="w-10 h-10 items-center justify-center -ml-2">
-            <ArrowLeft size={22} color={colors.text} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={handleBack}
+            className="w-11 h-11 rounded-md bg-mv-panel items-center justify-center mr-3 active:bg-mv-raised"
+          >
+            <ArrowLeft size={20} color={colors.text} strokeWidth={2.4} />
           </Pressable>
         ) : null}
         <View className={`flex-1 ${centerTitle ? "items-center" : ""}`}>
-          {eyebrow ? (
-            <Text variant="label" muted className="mb-1">
-              {eyebrow}
+          <View className="flex-row items-center gap-2">
+            {Icon ? <Icon size={showBack ? 20 : 26} color={colors.accent} strokeWidth={2.4} /> : null}
+            <Text variant={showBack ? "title" : "page-title"} weight="bold">
+              {title}
             </Text>
-          ) : null}
-          <Text variant="page-title" weight="medium">
-            {title}
-          </Text>
+          </View>
         </View>
         {trailing}
       </View>

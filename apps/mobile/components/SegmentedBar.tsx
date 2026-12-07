@@ -19,7 +19,7 @@ export function SegmentedBar({ segments, height = 8 }: Props) {
   return (
     <View
       style={{ height, borderRadius: height / 2, overflow: "hidden" }}
-      className="flex-row bg-mv-ink"
+      className="flex-row bg-mv-raised"
     >
       {segments.map((s, i) => (
         <View key={i} style={{ flex: s.value / total, backgroundColor: s.color }} />

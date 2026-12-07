@@ -1,6 +1,6 @@
 {
   "name": "@minerva/mobile",
-  "version": "0.4.0",
+  "version": "0.5.2",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
@@ -63,7 +63,7 @@
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-native": "0.76.9",
-    "react-native-css-interop": "0.2.3",
+    "react-native-css-interop": "0.2.7",
     "react-native-gesture-handler": "~2.20.2",
     "react-native-get-random-values": "1.11.0",
     "react-native-qrcode-svg": "^6.3.27",

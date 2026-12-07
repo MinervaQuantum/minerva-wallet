@@ -17,10 +17,10 @@ export function TokenChip({ symbol, name, balance, fiatValue, onPress }: Props) 
   return (
     <Pressable
       onPress={onPress}
-      className="bg-mv-panel rounded-lg border border-mv-line p-4 w-36"
+      className="bg-mv-panel rounded-lg p-4 w-36"
     >
       <View className="flex-row items-center gap-2">
-        <View className="w-7 h-7 rounded-pill bg-mv-line-strong items-center justify-center">
+        <View className="w-7 h-7 rounded-pill bg-mv-raised items-center justify-center">
           <Text variant="caption" weight="medium" className="text-mv-bone">
             {symbol.slice(0, 1)}
           </Text>

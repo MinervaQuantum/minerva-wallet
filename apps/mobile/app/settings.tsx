@@ -1,21 +1,41 @@
-import { useEffect, useState } from "react";
-import { View } from "react-native";
-import { router, type Href } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
+import { Pressable, View } from "react-native";
+import { router, useFocusEffect, type Href } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { BookUser, KeyRound, ShieldCheck, Trash2, Code2, LockKeyhole, Info, Globe, Coins, Bell } from "lucide-react-native";
+import {
+  Activity,
+  Bell,
+  BookUser,
+  Bug,
+  Code2,
+  Coins,
+  Fingerprint,
+  Globe,
+  Info,
+  KeyRound,
+  LockKeyhole,
+  Network,
+  ShieldCheck,
+  Smartphone,
+  Timer,
+  Trash2,
+} from "lucide-react-native";
 import { PageContainer } from "@/components/PageContainer";
 import { PageHeader } from "@/components/PageHeader";
 import { Text } from "@/components/Text";
-import { Card } from "@/components/Card";
-import { Row } from "@/components/Row";
-import { SettingsRow } from "@/components/SettingsRow";
 import { Button } from "@/components/Button";
 import { WarningCard } from "@/components/WarningCard";
 import { Input } from "@/components/Input";
+import { IconTile } from "@/components/bold/IconTile";
+import { AccountCard } from "@/components/bold/settings/AccountCard";
+import { ChoiceChips } from "@/components/bold/settings/ChoiceChips";
+import { GroupRow, SettingsGroup } from "@/components/bold/settings/SettingsGroup";
 import { useAccountSnapshot } from "@/hooks/useAccountSnapshot";
 import { isDebugMode } from "@minerva/core";
+import { colors } from "@minerva/ui-tokens";
 import { lockWalletProfile, resetMinervaWallet } from "@/lib/pqDevWallet";
-import { clearAccountsRegistry } from "@/lib/accounts";
+import { clearAccountsRegistry, listAccounts } from "@/lib/accounts";
+import { onWalletChange } from "@/lib/walletEvents";
 import { selectableChains } from "@/lib/networkPreference";
 import { getWalletLockTimeoutMinutes, setWalletLockTimeoutMinutes } from "@/lib/walletLockSettings";
 
@@ -24,8 +44,9 @@ function readEnv(key: string): string | undefined {
   return proc?.env?.[key];
 }
 
-/** Real settings — every row reflects actual runtime config or performs a
- *  real action. No placeholder toggles. */
+const LOCK_OPTIONS = [1, 5, 15, 0].map((minutes) => ({ value: minutes, label: minutes === 0 ? "Manual" : `${minutes} min` }));
+
+/** Real settings: every row reflects actual runtime config or performs a real action. No placeholder toggles. */
 export default function Settings() {
   const snapshot = useAccountSnapshot();
   const [resetting, setResetting] = useState(false);
@@ -33,8 +54,10 @@ export default function Settings() {
   const [wipeArmed, setWipeArmed] = useState(false);
   const [wipePhrase, setWipePhrase] = useState("");
   const [lockTimeout, setLockTimeout] = useState(5);
+  const [accountCount, setAccountCount] = useState<number | undefined>();
 
   const biometricRequired = readEnv("EXPO_PUBLIC_MINERVA_REQUIRE_BIOMETRIC") === "1";
+  const hashLadder = snapshot.keyType === "hash-ladder";
 
   useEffect(() => {
     let active = true;
@@ -45,6 +68,14 @@ export default function Settings() {
       active = false;
     };
   }, []);
+
+  const loadAccountCount = useCallback(() => {
+    listAccounts()
+      .then((accounts) => setAccountCount(accounts.length))
+      .catch(() => setAccountCount(undefined));
+  }, []);
+  useFocusEffect(loadAccountCount);
+  useEffect(() => onWalletChange(loadAccountCount), [loadAccountCount]);
 
   const updateLockTimeout = async (minutes: number) => {
     await setWalletLockTimeoutMinutes(minutes);
@@ -72,192 +103,167 @@ export default function Settings() {
     router.replace("/unlock");
   };
 
+  const chains = selectableChains().filter((c) => c.launched);
+
   return (
     <PageContainer>
       <PageHeader title="Settings" showBack />
 
       <View className="gap-5">
-        <Card>
-          <Text variant="label" muted className="mb-2">
-            Network
-          </Text>
-          <Row label="Active chain" value={snapshot.chainName} showChevron={false} />
-          <Row label="Native gas" value={snapshot.nativeCurrencySymbol} showChevron={false} />
-          <Row label="Status" value={snapshot.status} showChevron={false} last />
-          <View className="flex-row flex-wrap gap-2 mt-4">
-            {selectableChains()
-              .filter((c) => c.launched)
-              .map((c) => {
-                const active = snapshot.chainId === c.chainId;
-                return (
-                  <Button
-                    key={c.chainId}
-                    variant={active ? "primary" : "secondary"}
-                    className="px-4"
-                    disabled={active}
-                    onPress={() => snapshot.setChain(c.chainId)}
-                  >
-                    {c.name.replace("Minerva ", "")}
-                  </Button>
-                );
-              })}
-          </View>
-          <Text variant="caption" muted className="mt-2">
-            Switching repoints every screen's live reads and persists across launches. Add custom RPCs under Networks.
-          </Text>
-        </Card>
+        <AccountCard
+          label={snapshot.account.label}
+          kind={snapshot.isWatchOnly ? "watch" : hashLadder ? "hash-ladder" : "mldsa65"}
+          backedUp={snapshot.account.security.recovery === "active"}
+          trailing={
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="All accounts"
+              onPress={() => router.push("/(tabs)/accounts")}
+              className="h-11 px-3 rounded-md bg-mv-raised items-center justify-center active:opacity-70"
+            >
+              <Text variant="body" weight="bold" style={{ color: colors.accent }}>
+                {accountCount !== undefined ? `${accountCount} account${accountCount === 1 ? "" : "s"}` : "Accounts"}
+              </Text>
+            </Pressable>
+          }
+        />
 
-        <Card>
-          <Text variant="label" muted className="mb-2">
-            Security
-          </Text>
-          <Row
-            label="Key storage"
-            value="Secure enclave (this device)"
-            showChevron={false}
-          />
-          <Row
-            label="Biometric unlock"
-            value={biometricRequired ? "Required" : "Off (env)"}
-            showChevron={false}
-          />
-          <Row label="Lock timeout" value={lockTimeout === 0 ? "Manual only" : `${lockTimeout} min`} showChevron={false} />
-          <Row label="Debug mode" value={isDebugMode() ? "On" : "Off"} showChevron={false} last />
-          <View className="flex-row gap-2 mt-4">
-            {[1, 5, 15, 0].map((minutes) => (
-              <Button
-                key={minutes}
-                variant={lockTimeout === minutes ? "primary" : "secondary"}
-                className="flex-1 px-2"
-                onPress={() => updateLockTimeout(minutes)}
-              >
-                {minutes === 0 ? "Manual" : `${minutes}m`}
-              </Button>
-            ))}
-          </View>
-        </Card>
-
-        <View>
-          <SettingsRow
-            Icon={Globe}
-            label="Networks"
-            detail="Switch, add a custom RPC, mainnet status"
-            onPress={() => router.push("/networks" as Href)}
-          />
-          <SettingsRow
-            Icon={Coins}
-            label="Tokens"
-            detail="Tracked ERC-20 tokens, add by address"
-            onPress={() => router.push("/tokens" as Href)}
-          />
-          <SettingsRow
-            Icon={Bell}
-            label="Notifications"
-            detail="Incoming transfers, confirmations, security signals"
-            onPress={() => router.push("/notification-settings" as Href)}
-          />
-          <SettingsRow
+        <SettingsGroup title="Security">
+          <GroupRow
             Icon={KeyRound}
-            iconColor="yellow"
+            tone="accent"
             label="Recovery Kit & key rotation"
-            detail="Back up or rotate the ML-DSA control key"
+            detail="Back up or rotate your account key"
             onPress={() => router.push("/recovery")}
           />
-          <SettingsRow
-            Icon={BookUser}
-            iconColor="gray"
-            label="Address book"
-            detail="Saved contacts with poisoning checks"
-            onPress={() => router.push("/address-book" as Href)}
-          />
-          <SettingsRow
+          <GroupRow
             Icon={ShieldCheck}
-            iconColor="green"
+            tone="accent"
             label="Security Center"
             detail="Readiness, validation, modules"
             onPress={() => router.push("/(tabs)/security")}
           />
-          <SettingsRow
-            Icon={LockKeyhole}
-            iconColor="yellow"
-            label="Lock Wallet"
-            detail="Clear the in-memory ML-DSA unlock session"
-            onPress={lockWallet}
+          <GroupRow Icon={LockKeyhole} tone="accent" label="Lock wallet" detail="End the unlock session now" onPress={lockWallet} />
+          <View>
+            <GroupRow Icon={Timer} tone="accent" label="Auto-lock" value={lockTimeout === 0 ? "Manual only" : `${lockTimeout} min`} />
+            <ChoiceChips
+              accessibilityLabel="Auto-lock timeout"
+              options={LOCK_OPTIONS}
+              selected={lockTimeout}
+              onSelect={(minutes) => void updateLockTimeout(minutes)}
+            />
+          </View>
+          <GroupRow Icon={Smartphone} tone="raised" label="Key storage" detail="Secure enclave (this device)" />
+          <GroupRow Icon={Fingerprint} tone="raised" label="Biometric unlock" value={biometricRequired ? "Required" : "Off (env)"} />
+          <GroupRow Icon={Bug} tone="raised" label="Debug mode" value={isDebugMode() ? "On" : "Off"} />
+        </SettingsGroup>
+
+        <SettingsGroup title="Network">
+          <GroupRow Icon={Network} tone="violet" label="Active chain" value={snapshot.chainName} />
+          <GroupRow Icon={Coins} tone="violet" label="Native gas" value={snapshot.nativeCurrencySymbol} />
+          <View>
+            <GroupRow Icon={Activity} tone="violet" label="Status" value={snapshot.status} />
+            <ChoiceChips
+              accessibilityLabel="Active chain"
+              options={chains.map((c) => ({ value: c.chainId, label: c.name.replace("Minerva ", "") }))}
+              selected={snapshot.chainId}
+              disableSelected
+              onSelect={(chainId) => snapshot.setChain(chainId)}
+            />
+            <Text variant="caption" muted className="pb-3">
+              Switching changes every screen and is remembered. Add custom RPCs under Networks.
+            </Text>
+          </View>
+          <GroupRow
+            Icon={Globe}
+            tone="violet"
+            label="Networks"
+            detail="Switch, add a custom RPC, mainnet status"
+            onPress={() => router.push("/networks" as Href)}
           />
-          <SettingsRow
+        </SettingsGroup>
+
+        <SettingsGroup title="Wallet">
+          <GroupRow Icon={Coins} tone="mint" label="Tokens" detail="Tracked tokens, add by address" onPress={() => router.push("/tokens" as Href)} />
+          <GroupRow
+            Icon={BookUser}
+            tone="mint"
+            label="Address book"
+            detail="Saved contacts with poisoning checks"
+            onPress={() => router.push("/address-book" as Href)}
+          />
+          <GroupRow
+            Icon={Bell}
+            tone="mint"
+            label="Notifications"
+            detail="Incoming transfers, confirmations, security alerts"
+            onPress={() => router.push("/notification-settings" as Href)}
+          />
+        </SettingsGroup>
+
+        <SettingsGroup title="More">
+          <GroupRow
             Icon={Code2}
-            iconColor="gray"
-            label="Developer Mode"
+            tone="raised"
+            label="Developer mode"
             detail="Account contract, RPC, debug export"
             onPress={() => router.push("/developer-mode")}
           />
-          <SettingsRow
-            Icon={Info}
-            iconColor="gray"
-            label="About Minerva Wallet"
-            detail="Version, stores, releases, privacy"
-            onPress={() => router.push("/about")}
-          />
-        </View>
+          <GroupRow Icon={Info} tone="raised" label="About Minerva Wallet" detail="Version, stores, releases, privacy" onPress={() => router.push("/about")} />
+        </SettingsGroup>
 
         {resetDone ? (
           <WarningCard
             severity="info"
             title="Wallet reset"
-            detail="On-device key and local data were deleted. Restart onboarding to create a new Minerva Account."
+            detail="The key and local data on this device were deleted. Start onboarding to create a new account."
           />
         ) : (
-          <Card>
-            <Text variant="label" muted className="mb-2">
-              Danger zone
-            </Text>
-            <Text variant="caption" muted className="mb-3">
-              Irreversible. Deletes the ML-DSA key, activity, address book, and local wallet state on this device.
-            </Text>
-            {wipeArmed ? (
-              <View className="gap-3">
-                <Input
-                  label="Type WIPE to confirm"
-                  value={wipePhrase}
-                  onChangeText={setWipePhrase}
-                  autoCapitalize="characters"
-                />
-                <View className="flex-row gap-3">
-                  <Button
-                    className="flex-1"
-                    variant="secondary"
-                    onPress={() => {
-                      setWipeArmed(false);
-                      setWipePhrase("");
-                    }}
-                    disabled={resetting}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    className="flex-1"
-                    variant="danger"
-                    onPress={performReset}
-                    disabled={resetting || wipePhrase !== "WIPE"}
-                  >
-                    {resetting ? "Wiping…" : "Wipe"}
-                  </Button>
+          <SettingsGroup title="Danger zone">
+            <View className="py-3 gap-3">
+              <View className="flex-row items-start gap-3">
+                <IconTile Icon={Trash2} tone="coral" size={36} />
+                <View className="flex-1">
+                  <Text variant="body-lg" weight="semibold">
+                    Wipe wallet data
+                  </Text>
+                  <Text variant="caption" muted className="mt-0.5">
+                    Deletes the account key, activity, address book and local wallet state on this device. This cannot be undone.
+                  </Text>
                 </View>
               </View>
-            ) : (
-              <Button variant="danger" onPress={() => setWipeArmed(true)} disabled={resetting}>
-                Wipe wallet data
-              </Button>
-            )}
-          </Card>
+              {wipeArmed ? (
+                <View className="gap-3">
+                  <Input label="Type WIPE to confirm" value={wipePhrase} onChangeText={setWipePhrase} autoCapitalize="characters" />
+                  <View className="flex-row gap-3">
+                    <Button
+                      className="flex-1 px-4"
+                      variant="secondary"
+                      onPress={() => {
+                        setWipeArmed(false);
+                        setWipePhrase("");
+                      }}
+                      disabled={resetting}
+                    >
+                      Cancel
+                    </Button>
+                    <Button className="flex-1 px-4" variant="danger" onPress={performReset} disabled={resetting || wipePhrase !== "WIPE"}>
+                      {resetting ? "Wiping…" : "Wipe"}
+                    </Button>
+                  </View>
+                </View>
+              ) : (
+                <Button variant="danger" onPress={() => setWipeArmed(true)} disabled={resetting}>
+                  Wipe wallet data
+                </Button>
+              )}
+            </View>
+          </SettingsGroup>
         )}
 
-        <View className="flex-row items-center gap-2 px-1">
-          <Trash2 size={14} color="#8f95c4" />
-          <Text variant="caption" muted>
-            Reset cannot be undone without a backup exported from Recovery.
-          </Text>
-        </View>
+        <Text variant="caption" muted className="px-1.5">
+          Without a Recovery Kit backup, a wipe cannot be undone.
+        </Text>
       </View>
     </PageContainer>
   );
